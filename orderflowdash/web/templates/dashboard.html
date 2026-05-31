@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrderFlowDash</title>
+  <link rel="stylesheet" href="/static/terminal.css">
+</head>
+<body>
+  <div class="dash-root">
+    <header class="dash-header">
+      <div class="dash-header-top">
+        <div class="brand">
+          <div class="brand-title">ORDERFLOWDASH</div>
+          <div class="brand-sub">PROFESSIONAL ORDER FLOW DECISION DASHBOARD</div>
+        </div>
+        <div class="header-controls">
+          <div class="ctrl-labels">
+            <span>INSTRUMENT</span>
+            <span>TIMEFRAME</span>
+            <span>SESSION</span>
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <div class="ctrl-row">
+            <select id="sel-symbol" class="ctrl-select" aria-label="Instrument">
+              {% for sym in state.symbols %}
+              <option value="{{ sym }}" {% if sym == state.symbol %}selected{% endif %}>{{ sym }}</option>
+              {% endfor %}
+            </select>
+            <select id="sel-timeframe" class="ctrl-select" aria-label="Timeframe">
+              {% for tf in state.timeframes %}
+              <option value="{{ tf }}" {% if tf == state.timeframe %}selected{% endif %}>{{ tf }}</option>
+              {% endfor %}
+            </select>
+            <select id="sel-session" class="ctrl-select" aria-label="Session">
+              {% for sess in state.sessions %}
+              <option value="{{ sess }}" {% if sess == state.session %}selected{% endif %}>{{ sess }}</option>
+              {% endfor %}
+            </select>
+            <button type="button" class="btn-transport btn-play" id="btn-play" title="Play" {% if not state.is_simulation %}disabled{% endif %}>▶</button>
+            <button type="button" class="btn-transport btn-pause" id="btn-pause" title="Pause" {% if not state.is_simulation %}disabled{% endif %}>⏸</button>
+            <button type="button" class="btn-transport btn-stop" id="btn-stop" title="Reset" {% if not state.is_simulation %}disabled{% endif %}>⏹</button>
+            <button type="button" class="btn-mode btn-simulation {% if state.is_simulation %}active{% endif %}" id="btn-simulation">SIMULATION</button>
+            <button type="button" class="btn-mode btn-live {% if not state.is_simulation %}active{% endif %}" id="btn-live">LIVE</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="status-bar" id="status-bar">
+      <span>CONNECTION: <span class="status-connected" id="st-connection">● {{ state.connection_label }}</span></span>
+      <span>DATA: <span class="status-data" id="st-data">{{ state.data_label }}</span></span>
+      <span>WORKER: <span class="status-worker" id="st-worker">{{ state.worker_label }}</span></span>
+      <span>UPTIME: <span id="st-uptime">{{ state.uptime }}</span></span>
+      <span>TIME: <span id="st-time">{{ state.time_et }}</span></span>
+    </div>
+
+    <div class="dash-grid">
+      <div class="row-intel">
+        {% for panel in row_intel %}
+        <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
+          <div class="panel-title">{{ panel.title }}</div>
+          <div class="panel-body"></div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="row-main">
+        {% for panel in row_main %}
+        <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
+          <div class="panel-title">{% if panel.panel_id == 'chart' %}{{ chart_title }}{% else %}{{ panel.title }}{% endif %}</div>
+          <div class="panel-body"></div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="row-analytics">
+        {% for panel in row_analytics %}
+        <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
+          <div class="panel-title">{{ panel.title }}</div>
+          <div class="panel-body"></div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="row-decision">
+        {% for panel in row_decision %}
+        <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
+          <div class="panel-title">{{ panel.title }}</div>
+          <div class="panel-body"></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <footer class="dash-footer" id="dash-footer">
+      <span id="footer-info">
+        INSTRUMENT INFO: {{ state.meta.symbol }} | TICK SIZE: {{ state.meta.tick_size }} |
+        POINT VALUE: ${{ "%.0f"|format(state.meta.point_value) }} |
+        CONTRACT MULTIPLIER: {{ "%.0f"|format(state.meta.multiplier) }} |
+        EXCHANGE: {{ state.meta.exchange }} | CURRENCY: {{ state.meta.currency }}
+      </span>
+      <span>DATA DELAY: <span id="footer-delay">{{ state.data_delay_ms }}</span>ms</span>
+    </footer>
+  </div>
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>
