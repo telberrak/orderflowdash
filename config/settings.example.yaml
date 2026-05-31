@@ -1,0 +1,53 @@
+ibkr:
+  host: "127.0.0.1"
+  port: 7497          # 7497 paper TWS, 7496 live, 4002 Gateway paper
+  client_id: 10
+  reconnect_interval_sec: 5
+  historical_cache_sec: 30
+
+alerts:
+  enabled: true
+  sound: true
+  desktop: true
+  webhook_url: ""     # Discord/Slack/custom webhook URL
+  cooldown_sec: 60    # suppress duplicate alerts
+  min_severity: "info"  # info | warning | critical
+
+session:
+  cache_dir: "data/cache"
+  overnight_start_hour_et: 18   # 6 PM ET overnight session start
+  rth_start_hour_et: 9
+  rth_start_minute_et: 30
+
+volume_profile:
+  value_area_pct: 0.70
+  hvn_threshold_pct: 0.15
+  lvn_threshold_pct: 0.40
+  min_ticks_for_profile: 200
+  max_session_ticks: 50000
+
+postgres:
+  dsn: "postgresql://postgres:YOUR_PASSWORD@localhost:5432/orderflowdash"
+
+ticks_table:
+  name: ticks
+  symbol_col: symbol
+  timestamp_col: ts
+  price_col: price
+  size_col: size
+  side_col: side
+  bid_col: null
+  ask_col: null
+
+simulation:
+  ticks_per_step: 50
+  max_ticks_load: 500000
+  start_time: ""   # ISO8601 e.g. 2025-01-15T14:30:00+00:00
+  end_time: ""
+
+worker:
+  enabled: true
+  poll_interval_sec: 1.0       # live / IBKR
+  mock_poll_interval_sec: 3.0
+  simulation_poll_interval_sec: 1.0
+  symbols: []                  # empty = use config/watchlist.yaml default

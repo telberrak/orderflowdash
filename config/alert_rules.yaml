@@ -1,0 +1,46 @@
+# Per-instrument alert rules — override defaults without code changes.
+defaults:
+  min_confidence: 75
+  min_rr: 2.0
+  cooldown_sec: 60
+  sound: true
+  desktop: true
+  alert_types:
+    - absorption
+    - exhaustion
+    - failed_auction
+    - accepted_breakout
+    - rejected_breakout
+    - liquidity_approach
+    - high_quality_setup
+    - poor_rr
+
+instruments:
+  ES:
+    min_confidence: 78
+    alert_types:
+      - absorption
+      - exhaustion
+      - accepted_breakout
+      - rejected_breakout
+      - liquidity_approach
+      - high_quality_setup
+  NQ:
+    min_confidence: 78
+    alert_types:
+      - absorption
+      - high_quality_setup
+      - liquidity_approach
+  CL:
+    min_confidence: 82
+    cooldown_sec: 90
+    alert_types:
+      - absorption
+      - exhaustion
+      - high_quality_setup
+  GC:
+    min_confidence: 80
+    alert_types:
+      - absorption
+      - failed_auction
+      - high_quality_setup

@@ -1,0 +1,5 @@
+# Desk watchlist — symbols polled by the background worker
+default: [ES, NQ, CL, GC]
+groups:
+  equity_index: [ES, NQ, RTY, YM]
+  energy: [CL, NG]
