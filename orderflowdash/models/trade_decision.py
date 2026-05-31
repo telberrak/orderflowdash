@@ -46,6 +46,7 @@ class TradeDecision:
     confidence: float  # 0-100
     long_score: float
     short_score: float
+    wait_score: float = 0.0
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     plan: TradePlan = field(default_factory=TradePlan)

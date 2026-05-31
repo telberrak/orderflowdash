@@ -16,7 +16,7 @@ ROW_INTEL: tuple[PanelSpec, ...] = (
     PanelSpec("intel-vol", "VOLATILITY STATE"),
     PanelSpec("intel-inv", "INVENTORY (FUTURES)"),
     PanelSpec("intel-day", "DAY TYPE"),
-    PanelSpec("intel-news", "NEWS / EVENTS"),
+    PanelSpec("intel-news", "ALERTES"),
 )
 
 ROW_MAIN: tuple[PanelSpec, ...] = (
@@ -37,7 +37,7 @@ ROW_DECISION: tuple[PanelSpec, ...] = (
     PanelSpec("trade-quality", "TRADE QUALITY SCORE"),
     PanelSpec("scores", "SCORES"),
     PanelSpec("decision", "FINAL DECISION"),
-    PanelSpec("alerts", "ALERTS"),
+    PanelSpec("alerts", "REVERSAL & CONTINUATION PROBABILITY"),
 )
 
 ALL_PANELS: tuple[PanelSpec, ...] = ROW_INTEL + ROW_MAIN + ROW_ANALYTICS + ROW_DECISION

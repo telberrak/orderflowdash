@@ -14,6 +14,7 @@ class BehaviourResult:
     result: float  # normalized price movement
     summary: str
     initiative_score: float  # -100 to +100
+    price_direction: str = "FLAT"  # UP | DOWN | FLAT
 
 
 class AbsorptionExhaustionEngine:
@@ -25,9 +26,12 @@ class AbsorptionExhaustionEngine:
         meta: InstrumentMetadata,
     ) -> BehaviourResult:
         bars = snapshot.bars[-10:] if snapshot.bars else []
-        effort = self._measure_effort(snapshot)
-        result = self._measure_result(bars, meta)
-        behaviour = self._classify_behaviour(effort, result, snapshot)
+        effort = round(self._measure_effort(snapshot), 2)
+        result, price_direction = self._measure_result(bars, meta)
+        result = round(result, 2)
+        behaviour = self._classify_behaviour(
+            effort, result, snapshot, price_direction
+        )
         acceptance = self._classify_acceptance(snapshot, meta)
         initiative = self._initiative_score(effort, result)
 
@@ -38,57 +42,67 @@ class AbsorptionExhaustionEngine:
         return BehaviourResult(
             behaviour=behaviour,
             acceptance=acceptance,
-            effort=round(effort, 2),
-            result=round(result, 2),
+            effort=effort,
+            result=result,
             summary=summary,
             initiative_score=round(initiative, 1),
+            price_direction=price_direction,
         )
 
     def _measure_effort(self, snapshot: MarketSnapshot) -> float:
         total = snapshot.buy_volume + snapshot.sell_volume
         if total <= 0:
             return 0.0
-        delta_ratio = abs(snapshot.delta) / total
-        return min(1.0, delta_ratio * 2)
+        return min(1.0, abs(snapshot.delta) / total * 2)
 
-    def _measure_result(self, bars: list, meta: InstrumentMetadata) -> float:
+    def _measure_result(self, bars: list, meta: InstrumentMetadata) -> tuple[float, str]:
+        del meta
         if len(bars) < 2:
-            return 0.0
-        move = abs(bars[-1].close - bars[0].open)
+            return 0.0, "FLAT"
+
+        price_move = bars[-1].close - bars[0].open
         avg_range = sum(b.high - b.low for b in bars) / len(bars)
         if avg_range <= 0:
-            return 0.0
-        return min(1.0, move / avg_range)
+            return 0.0, "FLAT"
+
+        result = min(1.0, abs(price_move) / avg_range)
+        if price_move > 0:
+            return result, "UP"
+        if price_move < 0:
+            return result, "DOWN"
+        return result, "FLAT"
 
     def _classify_behaviour(
-        self, effort: float, result: float, snapshot: MarketSnapshot
+        self,
+        effort: float,
+        result: float,
+        snapshot: MarketSnapshot,
+        price_direction: str,
     ) -> BehaviourState:
         delta = snapshot.delta
-        bullish_aggression = delta > 0 and effort > 0.35
-        bearish_aggression = delta < 0 and effort > 0.35
 
-        if effort > 0.5 and result < 0.25:
-            if bullish_aggression:
+        if effort >= 0.50 and result <= 0.25:
+            if delta > 0 and price_direction != "UP":
                 return BehaviourState.SELLER_ABSORPTION
-            if bearish_aggression:
+            if delta < 0 and price_direction != "DOWN":
                 return BehaviourState.BUYER_ABSORPTION
 
-        if effort > 0.45 and result > 0.55:
-            if bullish_aggression:
+        if effort >= 0.45 and result >= 0.55:
+            if delta > 0 and price_direction == "UP":
                 return BehaviourState.INITIATIVE_BUYING
-            if bearish_aggression:
+            if delta < 0 and price_direction == "DOWN":
                 return BehaviourState.INITIATIVE_SELLING
 
-        if effort > 0.6 and result < 0.15:
-            if bullish_aggression:
+        if effort >= 0.60 and result <= 0.15:
+            if delta > 0 and price_direction != "UP":
                 return BehaviourState.BUYER_EXHAUSTION
-            if bearish_aggression:
+            if delta < 0 and price_direction != "DOWN":
                 return BehaviourState.SELLER_EXHAUSTION
 
-        if effort < 0.3 and result > 0.4:
-            if delta > 0:
+        if effort < 0.30 and result >= 0.40:
+            if delta > 0 and price_direction == "UP":
                 return BehaviourState.RESPONSIVE_BUYING
-            if delta < 0:
+            if delta < 0 and price_direction == "DOWN":
                 return BehaviourState.RESPONSIVE_SELLING
 
         return BehaviourState.NEUTRAL

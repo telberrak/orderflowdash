@@ -12,6 +12,7 @@ from orderflowdash.data.bar_builder import (
     session_ohlc,
 )
 from orderflowdash.data.market_state import Bar, MarketSnapshot, Tick
+from orderflowdash.data.overnight_session import build_overnight_session
 from orderflowdash.data.postgres_tick_store import PostgresTickStore, TickRange, TickRange
 from orderflowdash.data.tick_processor import TickProcessor
 from orderflowdash.data.vwap_calculator import compute_vwap_from_ticks
@@ -244,6 +245,11 @@ class SimulationProvider:
         sess_high, sess_low = session_ohlc(window)
         pdh, pdl, pdc = self._prior_day_levels(replay.prior_day_ticks, meta)
         onh, onl = self._overnight_levels(intraday_bars, meta)
+        overnight_session = build_overnight_session(
+            bars=intraday_bars,
+            ticks=window,
+            settings=self.settings.session,
+        )
 
         sim_time = _ensure_utc(last.timestamp)
 
@@ -257,6 +263,7 @@ class SimulationProvider:
             pdc=pdc,
             onh=onh,
             onl=onl,
+            overnight_session=overnight_session,
             vwap=meta.round_to_tick(vwap) if vwap else None,
             poc=poc,
             vah=vah,

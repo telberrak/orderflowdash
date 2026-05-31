@@ -64,7 +64,7 @@
         {% for panel in row_intel %}
         <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
           <div class="panel-title">{{ panel.title }}</div>
-          <div class="panel-body"></div>
+          <div class="panel-body">{% if panel.panel_id == 'intel-mkt' %}{{ market_internals_html | safe }}{% elif panel.panel_id == 'intel-vol' %}{{ volatility_html | safe }}{% elif panel.panel_id == 'intel-inv' %}{{ inventory_html | safe }}{% elif panel.panel_id == 'intel-day' %}{{ day_type_html | safe }}{% elif panel.panel_id == 'intel-news' %}{{ alertes_html | safe }}{% endif %}</div>
         </div>
         {% endfor %}
       </div>
@@ -73,7 +73,7 @@
         {% for panel in row_main %}
         <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
           <div class="panel-title">{% if panel.panel_id == 'chart' %}{{ chart_title }}{% else %}{{ panel.title }}{% endif %}</div>
-          <div class="panel-body"></div>
+          <div class="panel-body">{% if panel.panel_id == 'chart' %}{{ chart_shell | safe }}{% elif panel.panel_id == 'auction' %}{{ auction_html | safe }}{% elif panel.panel_id == 'htf' %}{{ htf_html | safe }}{% elif panel.panel_id == 'acceptance' %}{{ acceptance_html | safe }}{% endif %}</div>
         </div>
         {% endfor %}
       </div>
@@ -82,7 +82,7 @@
         {% for panel in row_analytics %}
         <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
           <div class="panel-title">{{ panel.title }}</div>
-          <div class="panel-body"></div>
+          <div class="panel-body">{% if panel.panel_id == 'orderflow' %}{{ orderflow_html | safe }}{% elif panel.panel_id == 'behaviour' %}{{ behaviour_html | safe }}{% elif panel.panel_id == 'liquidity' %}{{ liquidity_html | safe }}{% elif panel.panel_id == 'rr' %}{{ rr_html | safe }}{% endif %}</div>
         </div>
         {% endfor %}
       </div>
@@ -91,7 +91,7 @@
         {% for panel in row_decision %}
         <div class="panel" id="panel-{{ panel.panel_id }}" data-panel="{{ panel.panel_id }}">
           <div class="panel-title">{{ panel.title }}</div>
-          <div class="panel-body"></div>
+          <div class="panel-body">{% if panel.panel_id == 'trade-quality' %}{{ trade_quality_html | safe }}{% elif panel.panel_id == 'scores' %}{{ scores_html | safe }}{% elif panel.panel_id == 'decision' %}{{ decision_html | safe }}{% elif panel.panel_id == 'alerts' %}{{ reversal_html | safe }}{% endif %}</div>
         </div>
         {% endfor %}
       </div>
@@ -107,6 +107,8 @@
       <span>DATA DELAY: <span id="footer-delay">{{ state.data_delay_ms }}</span>ms</span>
     </footer>
   </div>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+  <script id="chart-bootstrap" type="application/json">{{ chart_payload | tojson }}</script>
   <script src="/static/dashboard.js"></script>
 </body>
 </html>

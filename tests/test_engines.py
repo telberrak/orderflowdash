@@ -52,7 +52,10 @@ def test_pipeline_produces_decision(registry: InstrumentRegistry, pipeline: Anal
     meta = registry.get("ES")
     bundle = pipeline.run(snap, meta)
 
-    assert bundle.auction.current_price == snap.current_price
+    expected_price = (
+        snap.recent_ticks[-1].price if snap.recent_ticks else snap.current_price
+    )
+    assert bundle.auction.current_price == expected_price
     assert 0 <= bundle.structure.bias_score <= 100
     assert bundle.orderflow.control_state is not None
     assert bundle.decision.decision in (Decision.LONG, Decision.SHORT, Decision.WAIT)

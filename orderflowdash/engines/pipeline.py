@@ -9,6 +9,7 @@ from orderflowdash.engines.decision_engine import DecisionEngine
 from orderflowdash.engines.liquidity_engine import LiquidityEngine
 from orderflowdash.engines.market_structure_engine import MarketStructureEngine
 from orderflowdash.engines.orderflow_metrics_engine import OrderFlowMetricsEngine
+from orderflowdash.engines.reversal_continuation_engine import ReversalContinuationEngine
 from orderflowdash.engines.risk_reward_engine import RiskRewardEngine
 from orderflowdash.models.instrument_metadata import InstrumentMetadata
 from orderflowdash.models.trade_decision import TradeDecision
@@ -26,6 +27,7 @@ class AnalysisBundle:
     rr_short: object
     decision: TradeDecision
     volume_profile: VolumeProfileResult | None = None
+    reversal: object | None = None
 
 
 class AnalysisPipeline:
@@ -40,6 +42,7 @@ class AnalysisPipeline:
         self.rr_engine = RiskRewardEngine()
         self.decision_engine = DecisionEngine()
         self.volume_engine = VolumeProfileEngine()
+        self.reversal_engine = ReversalContinuationEngine()
 
     def run(self, snapshot: MarketSnapshot, meta: InstrumentMetadata) -> AnalysisBundle:
         volume_profile = self.volume_engine.from_bars(snapshot.bars, meta.tick_size)
@@ -52,11 +55,22 @@ class AnalysisPipeline:
         behaviour = self.behaviour_engine.analyze(snapshot, meta)
         liquidity = self.liquidity_engine.analyze(snapshot, meta)
 
-        rr_long = self.rr_engine.analyze(snapshot, meta, liquidity, "long")
-        rr_short = self.rr_engine.analyze(snapshot, meta, liquidity, "short")
+        rr_long = self.rr_engine.analyze(snapshot, meta, liquidity, "long", behaviour)
+        rr_short = self.rr_engine.analyze(snapshot, meta, liquidity, "short", behaviour)
 
         decision = self.decision_engine.analyze(
             auction, structure, orderflow, behaviour, liquidity, rr_long, rr_short
+        )
+        reversal = self.reversal_engine.analyze(
+            snapshot,
+            auction,
+            structure,
+            orderflow,
+            behaviour,
+            liquidity,
+            rr_long,
+            rr_short,
+            meta,
         )
 
         return AnalysisBundle(
@@ -69,4 +83,5 @@ class AnalysisPipeline:
             rr_short=rr_short,
             decision=decision,
             volume_profile=volume_profile,
+            reversal=reversal,
         )

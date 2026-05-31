@@ -14,6 +14,7 @@ dependencies = [
     "ib-insync>=0.9.86",
     "requests>=2.31.0",
     "psycopg[binary]>=3.1.0",
+    "plotly>=5.18.0",
 ]
 
 [project.optional-dependencies]

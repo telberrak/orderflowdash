@@ -4,6 +4,7 @@ import random
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from orderflowdash.data.overnight_session import build_overnight_session
 from orderflowdash.data.market_state import Bar, MarketSnapshot, Tick, normalize_snapshot
 from orderflowdash.data.market_state_store import MarketStateEntry, MarketStateStore, WorkerHealth
 from orderflowdash.data.data_worker import DataWorker, WorkerSubscription
@@ -90,6 +91,12 @@ class MockDataProvider:
             aggregator.add(classified)
         of = processor.metrics()
 
+        overnight_session = build_overnight_session(
+            bars=intraday,
+            ticks=ticks,
+            settings=self.settings.session,
+        )
+
         session_ticks = aggregator.ticks()
         vwap = compute_vwap_from_ticks(session_ticks) if session_ticks else None
         if vwap is None:
@@ -117,6 +124,7 @@ class MockDataProvider:
             pdc=session_levels.pdc or meta.round_to_tick(price),
             onh=session_levels.onh or meta.round_to_tick(price + meta.points_from_ticks(8)),
             onl=session_levels.onl or meta.round_to_tick(price - meta.points_from_ticks(10)),
+            overnight_session=overnight_session,
             vwap=meta.round_to_tick(vwap) if vwap else meta.round_to_tick(price),
             poc=poc,
             vah=vah,

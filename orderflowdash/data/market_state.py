@@ -17,6 +17,7 @@ class ValuePosition(str, Enum):
 class VwapPosition(str, Enum):
     ABOVE_VWAP = "Above VWAP"
     BELOW_VWAP = "Below VWAP"
+    AT_VWAP = "At VWAP"
 
 
 class Bias(str, Enum):
@@ -129,6 +130,8 @@ class MarketSnapshot:
     # Connection
     connected: bool = False
     data_source: str = "mock"
+    internals_feed: object | None = None
+    overnight_session: object | None = None
 
 
 def normalize_snapshot(snapshot: MarketSnapshot) -> MarketSnapshot:

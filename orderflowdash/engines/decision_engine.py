@@ -4,8 +4,6 @@ from orderflowdash.data.market_state import (
     AcceptanceState,
     BehaviourState,
     ControlState,
-    ValuePosition,
-    VwapPosition,
 )
 from orderflowdash.engines.absorption_exhaustion_engine import BehaviourResult
 from orderflowdash.engines.auction_levels_engine import AuctionMapResult
@@ -14,6 +12,7 @@ from orderflowdash.engines.market_structure_engine import MarketStructureResult
 from orderflowdash.engines.orderflow_metrics_engine import OrderFlowMetrics
 from orderflowdash.engines.risk_reward_engine import RiskRewardResult
 from orderflowdash.models.trade_decision import Alert, AlertType, Decision, TradeDecision, TradePlan
+from orderflowdash.engines.trade_scoring import MIN_RR, compute_trade_scores, _rr_ok
 
 
 class DecisionEngine:
@@ -21,6 +20,7 @@ class DecisionEngine:
 
     SCORE_THRESHOLD = 75
     SCORE_MARGIN = 20
+    MIN_RR = MIN_RR
 
     ABSORPTION_STATES = {
         BehaviourState.BUYER_ABSORPTION,
@@ -29,6 +29,15 @@ class DecisionEngine:
 
     INITIATIVE_LONG = {BehaviourState.INITIATIVE_BUYING, BehaviourState.RESPONSIVE_BUYING}
     INITIATIVE_SHORT = {BehaviourState.INITIATIVE_SELLING, BehaviourState.RESPONSIVE_SELLING}
+
+    LONG_CONFLICT_BEHAVIOUR = INITIATIVE_SHORT | {
+        BehaviourState.SELLER_ABSORPTION,
+        BehaviourState.SELLER_EXHAUSTION,
+    }
+    SHORT_CONFLICT_BEHAVIOUR = INITIATIVE_LONG | {
+        BehaviourState.BUYER_ABSORPTION,
+        BehaviourState.BUYER_EXHAUSTION,
+    }
 
     def analyze(
         self,
@@ -40,31 +49,57 @@ class DecisionEngine:
         rr_long: RiskRewardResult,
         rr_short: RiskRewardResult,
     ) -> TradeDecision:
-        long_score = self._long_score(
-            auction, structure, orderflow, behaviour, liquidity, rr_long
-        )
-        short_score = self._short_score(
-            auction, structure, orderflow, behaviour, liquidity, rr_short
-        )
+        long_major = self._major_long_blockers(behaviour, orderflow, liquidity)
+        short_major = self._major_short_blockers(behaviour, orderflow, liquidity)
 
-        reasons: list[str] = []
-        warnings: list[str] = []
-        alerts = self._generate_alerts(behaviour, rr_long, rr_short, liquidity)
+        scores = compute_trade_scores(
+            auction,
+            structure,
+            orderflow,
+            behaviour,
+            liquidity,
+            rr_long,
+            rr_short,
+            long_blockers=long_major,
+            short_blockers=short_major,
+        )
+        long_score = scores.long_score
+        short_score = scores.short_score
+        wait = scores.wait_score
 
         decision, confidence, plan = self._decide(
-            long_score, short_score, rr_long, rr_short, reasons, warnings
+            long_score,
+            short_score,
+            wait,
+            rr_long,
+            rr_short,
+            long_major,
+            short_major,
         )
 
-        self._append_reasons(
-            decision, auction, structure, orderflow, behaviour, liquidity, rr_long, rr_short, reasons
+        reasons = self._build_reasons(
+            decision,
+            long_score,
+            short_score,
+            wait,
+            auction,
+            structure,
+            orderflow,
+            behaviour,
+            rr_long,
+            rr_short,
+            long_major,
+            short_major,
         )
-        self._append_warnings(behaviour, orderflow, rr_long, rr_short, warnings)
+        warnings = self._build_warnings(decision, orderflow, behaviour)
+        alerts = self._generate_alerts(behaviour, rr_long, rr_short, liquidity)
 
         return TradeDecision(
             decision=decision,
-            confidence=confidence,
-            long_score=round(long_score, 1),
-            short_score=round(short_score, 1),
+            confidence=round(confidence, 1),
+            long_score=long_score,
+            short_score=short_score,
+            wait_score=wait,
             reasons=reasons,
             warnings=warnings,
             plan=plan,
@@ -78,94 +113,239 @@ class DecisionEngine:
             },
         )
 
-    def _long_score(
-        self,
-        auction: AuctionMapResult,
-        structure: MarketStructureResult,
-        orderflow: OrderFlowMetrics,
-        behaviour: BehaviourResult,
-        liquidity: LiquidityResult,
-        rr: RiskRewardResult,
-    ) -> float:
-        score = 0.0
-        if structure.bias_score >= 55:
-            score += min(20, (structure.bias_score - 50) * 0.4)
-        if auction.value_position == ValuePosition.ABOVE_VALUE:
-            score += 12
-        if auction.vwap_position == VwapPosition.ABOVE_VWAP:
-            score += 10
-        if orderflow.control_state in (ControlState.STRONG_BUYERS, ControlState.WEAK_BUYERS):
-            score += 15 if orderflow.control_state == ControlState.STRONG_BUYERS else 8
-        if behaviour.behaviour in self.INITIATIVE_LONG:
-            score += 15
-        if behaviour.behaviour not in self.ABSORPTION_STATES:
-            score += 10
-        if liquidity.nearest_upside and liquidity.nearest_upside.distance_ticks <= 40:
-            score += 8
-        if rr.valid and rr.direction == "long":
-            score += 15
-        return min(100, score)
+    def _rr_ok(self, rr: RiskRewardResult) -> bool:
+        return _rr_ok(rr)
 
-    def _short_score(
+    def _major_long_blockers(
         self,
-        auction: AuctionMapResult,
-        structure: MarketStructureResult,
-        orderflow: OrderFlowMetrics,
         behaviour: BehaviourResult,
+        orderflow: OrderFlowMetrics,
         liquidity: LiquidityResult,
-        rr: RiskRewardResult,
-    ) -> float:
-        score = 0.0
-        if structure.bias_score <= 45:
-            score += min(20, (50 - structure.bias_score) * 0.4)
-        if auction.value_position == ValuePosition.BELOW_VALUE:
-            score += 12
-        if auction.vwap_position == VwapPosition.BELOW_VWAP:
-            score += 10
-        if orderflow.control_state in (ControlState.STRONG_SELLERS, ControlState.WEAK_SELLERS):
-            score += 15 if orderflow.control_state == ControlState.STRONG_SELLERS else 8
-        if behaviour.behaviour in self.INITIATIVE_SHORT:
-            score += 15
-        if behaviour.behaviour not in self.ABSORPTION_STATES:
-            score += 10
-        if liquidity.nearest_downside and liquidity.nearest_downside.distance_ticks <= 40:
-            score += 8
-        if rr.valid and rr.direction == "short":
-            score += 15
-        return min(100, score)
+    ) -> list[str]:
+        blockers: list[str] = []
+        if behaviour.behaviour in self.LONG_CONFLICT_BEHAVIOUR:
+            blockers.append("Behaviour conflicts with long direction")
+        if behaviour.acceptance in (
+            AcceptanceState.REJECTED_BREAKOUT,
+            AcceptanceState.FAILED_AUCTION,
+        ):
+            blockers.append("Behaviour conflicts with long direction")
+        if orderflow.control_state in (
+            ControlState.STRONG_SELLERS,
+            ControlState.WEAK_SELLERS,
+        ):
+            blockers.append("Order flow favours sellers")
+        nearest = liquidity.nearest_upside
+        if nearest and nearest.distance_ticks <= 8:
+            blockers.append(
+                f"Price is at key resistance ({nearest.label})"
+            )
+        return blockers
+
+    def _major_short_blockers(
+        self,
+        behaviour: BehaviourResult,
+        orderflow: OrderFlowMetrics,
+        liquidity: LiquidityResult,
+    ) -> list[str]:
+        blockers: list[str] = []
+        if behaviour.behaviour in self.SHORT_CONFLICT_BEHAVIOUR:
+            blockers.append("Behaviour conflicts with short direction")
+        if behaviour.acceptance in (
+            AcceptanceState.REJECTED_BREAKOUT,
+            AcceptanceState.FAILED_AUCTION,
+        ):
+            blockers.append("Behaviour conflicts with short direction")
+        if orderflow.control_state in (
+            ControlState.STRONG_BUYERS,
+            ControlState.WEAK_BUYERS,
+        ):
+            blockers.append("Order flow favours buyers")
+        nearest = liquidity.nearest_downside
+        if nearest and nearest.distance_ticks <= 8:
+            blockers.append(
+                f"Price is at key support ({nearest.label})"
+            )
+        return blockers
 
     def _decide(
         self,
         long_score: float,
         short_score: float,
+        wait: float,
         rr_long: RiskRewardResult,
         rr_short: RiskRewardResult,
-        reasons: list[str],
-        warnings: list[str],
+        long_major: list[str],
+        short_major: list[str],
     ) -> tuple[Decision, float, TradePlan]:
-        if (
+        long_ok = (
             long_score >= self.SCORE_THRESHOLD
             and long_score >= short_score + self.SCORE_MARGIN
-            and rr_long.valid
-        ):
-            reasons.append(f"Long score {long_score:.0f} exceeds short by {long_score - short_score:.0f}")
-            return Decision.LONG, long_score, rr_long.plan
-
-        if (
+            and self._rr_ok(rr_long)
+            and not long_major
+        )
+        short_ok = (
             short_score >= self.SCORE_THRESHOLD
             and short_score >= long_score + self.SCORE_MARGIN
-            and rr_short.valid
-        ):
-            reasons.append(f"Short score {short_score:.0f} exceeds long by {short_score - long_score:.0f}")
+            and self._rr_ok(rr_short)
+            and not short_major
+        )
+
+        if long_ok:
+            return Decision.LONG, long_score, rr_long.plan
+        if short_ok:
             return Decision.SHORT, short_score, rr_short.plan
 
-        if long_score >= self.SCORE_THRESHOLD and not rr_long.valid:
-            warnings.append("Long setup blocked: RR below 2:1")
-        if short_score >= self.SCORE_THRESHOLD and not rr_short.valid:
-            warnings.append("Short setup blocked: RR below 2:1")
+        return Decision.WAIT, max(wait, long_score, short_score), TradePlan()
 
-        reasons.append("Insufficient edge — WAIT is valid")
-        return Decision.WAIT, max(long_score, short_score, 30), TradePlan()
+    def _build_reasons(
+        self,
+        decision: Decision,
+        long_score: float,
+        short_score: float,
+        wait: float,
+        auction: AuctionMapResult,
+        structure: MarketStructureResult,
+        orderflow: OrderFlowMetrics,
+        behaviour: BehaviourResult,
+        rr_long: RiskRewardResult,
+        rr_short: RiskRewardResult,
+        long_major: list[str],
+        short_major: list[str],
+    ) -> list[str]:
+        if decision == Decision.LONG:
+            return self._long_reasons(
+                long_score,
+                short_score,
+                auction,
+                structure,
+                orderflow,
+                behaviour,
+                rr_long,
+            )
+        if decision == Decision.SHORT:
+            return self._short_reasons(
+                short_score,
+                long_score,
+                auction,
+                structure,
+                orderflow,
+                behaviour,
+                rr_short,
+            )
+        return self._wait_reasons(
+            long_score,
+            short_score,
+            wait,
+            rr_long,
+            rr_short,
+            long_major,
+            short_major,
+        )
+
+    def _long_reasons(
+        self,
+        long_score: float,
+        short_score: float,
+        auction: AuctionMapResult,
+        structure: MarketStructureResult,
+        orderflow: OrderFlowMetrics,
+        behaviour: BehaviourResult,
+        rr_long: RiskRewardResult,
+    ) -> list[str]:
+        reasons = [
+            f"Long score {long_score:.0f} exceeds short by {long_score - short_score:.0f}",
+            f"HTF bias score: {structure.bias_score}",
+            f"Auction: {auction.value_position.value}",
+            f"Control: {orderflow.control_state.value}",
+            f"Behaviour: {behaviour.behaviour.value}",
+        ]
+        if rr_long.plan.rr_ratio is not None:
+            reasons.append(f"RR: {rr_long.plan.rr_ratio}:1")
+        return reasons
+
+    def _short_reasons(
+        self,
+        short_score: float,
+        long_score: float,
+        auction: AuctionMapResult,
+        structure: MarketStructureResult,
+        orderflow: OrderFlowMetrics,
+        behaviour: BehaviourResult,
+        rr_short: RiskRewardResult,
+    ) -> list[str]:
+        reasons = [
+            f"Short score {short_score:.0f} exceeds long by {short_score - long_score:.0f}",
+            f"HTF bias score: {structure.bias_score}",
+            f"Auction: {auction.value_position.value}",
+            f"Control: {orderflow.control_state.value}",
+            f"Behaviour: {behaviour.behaviour.value}",
+        ]
+        if rr_short.plan.rr_ratio is not None:
+            reasons.append(f"RR: {rr_short.plan.rr_ratio}:1")
+        return reasons
+
+    def _wait_reasons(
+        self,
+        long_score: float,
+        short_score: float,
+        wait: float,
+        rr_long: RiskRewardResult,
+        rr_short: RiskRewardResult,
+        long_major: list[str],
+        short_major: list[str],
+    ) -> list[str]:
+        reasons: list[str] = []
+        seen: set[str] = set()
+
+        def add(text: str) -> None:
+            if text not in seen:
+                seen.add(text)
+                reasons.append(text)
+
+        if long_score < self.SCORE_THRESHOLD:
+            add("Long score below threshold")
+        if short_score < self.SCORE_THRESHOLD:
+            add("Short score below threshold")
+        if long_score < short_score + self.SCORE_MARGIN:
+            add("Insufficient long edge vs short score")
+        if short_score < long_score + self.SCORE_MARGIN:
+            add("Insufficient short edge vs long score")
+
+        long_rr_ok = self._rr_ok(rr_long)
+        short_rr_ok = self._rr_ok(rr_short)
+        if not long_rr_ok and not short_rr_ok:
+            add("Risk/reward not good enough")
+        elif not long_rr_ok:
+            add("Risk/reward not good enough for long")
+        elif not short_rr_ok:
+            add("Risk/reward not good enough for short")
+
+        for blocker in long_major + short_major:
+            add(blocker)
+
+        if not reasons:
+            add(f"No directional edge (wait score {wait:.0f})")
+
+        return reasons
+
+    def _build_warnings(
+        self,
+        decision: Decision,
+        orderflow: OrderFlowMetrics,
+        behaviour: BehaviourResult,
+    ) -> list[str]:
+        if decision == Decision.WAIT:
+            return []
+
+        warnings: list[str] = []
+        if orderflow.control_state == ControlState.NEUTRAL:
+            warnings.append("Order flow control is neutral")
+        if decision == Decision.LONG and behaviour.behaviour in self.ABSORPTION_STATES:
+            warnings.append(f"Active {behaviour.behaviour.value} — monitor closely")
+        if decision == Decision.SHORT and behaviour.behaviour in self.ABSORPTION_STATES:
+            warnings.append(f"Active {behaviour.behaviour.value} — monitor closely")
+        return warnings
 
     def _generate_alerts(
         self,
@@ -245,39 +425,3 @@ class DecisionEngine:
                 )
             )
         return alerts
-
-    def _append_reasons(
-        self,
-        decision: Decision,
-        auction: AuctionMapResult,
-        structure: MarketStructureResult,
-        orderflow: OrderFlowMetrics,
-        behaviour: BehaviourResult,
-        liquidity: LiquidityResult,
-        rr_long: RiskRewardResult,
-        rr_short: RiskRewardResult,
-        reasons: list[str],
-    ) -> None:
-        reasons.append(f"HTF bias score: {structure.bias_score}")
-        reasons.append(f"Auction: {auction.value_position.value}")
-        reasons.append(f"Control: {orderflow.control_state.value}")
-        reasons.append(f"Behaviour: {behaviour.behaviour.value}")
-        if decision == Decision.LONG and rr_long.plan.rr_ratio:
-            reasons.append(f"RR: {rr_long.plan.rr_ratio}:1")
-        elif decision == Decision.SHORT and rr_short.plan.rr_ratio:
-            reasons.append(f"RR: {rr_short.plan.rr_ratio}:1")
-
-    def _append_warnings(
-        self,
-        behaviour: BehaviourResult,
-        orderflow: OrderFlowMetrics,
-        rr_long: RiskRewardResult,
-        rr_short: RiskRewardResult,
-        warnings: list[str],
-    ) -> None:
-        if behaviour.behaviour in self.ABSORPTION_STATES:
-            warnings.append(f"Active {behaviour.behaviour.value} — aggression not working")
-        if orderflow.control_state == ControlState.NEUTRAL:
-            warnings.append("Order flow control is neutral")
-        if behaviour.acceptance == AcceptanceState.REJECTED_BREAKOUT:
-            warnings.append("Recent breakout rejection")
