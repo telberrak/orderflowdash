@@ -153,4 +153,4 @@ def test_inventory_panel_insufficient_data() -> None:
     html = render_inventory_panel(result)
 
     assert "INSUFFICIENT DATA" in html
-    assert html.count("NaN") >= 3
+    assert html.count("INSUFFICIENT DATA") >= 3

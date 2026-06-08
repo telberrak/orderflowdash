@@ -6,9 +6,29 @@ from typing import Any
 
 
 class Decision(str, Enum):
+    """Legacy execution flag for alerts/watchlist (ACTIVE only)."""
+
     LONG = "LONG"
     SHORT = "SHORT"
     WAIT = "WAIT"
+
+
+class MarketBias(str, Enum):
+    STRONG_BULLISH = "STRONG BULLISH BIAS"
+    BULLISH = "BULLISH BIAS"
+    NEUTRAL = "NEUTRAL"
+    BEARISH = "BEARISH BIAS"
+    STRONG_BEARISH = "STRONG BEARISH BIAS"
+
+
+class TradeState(str, Enum):
+    LONG_ACTIVE = "LONG ACTIVE"
+    LONG_SETUP_FORMING = "LONG SETUP FORMING"
+    WAIT_FOR_LONG_CONFIRMATION = "WAIT FOR LONG CONFIRMATION"
+    NEUTRAL = "NEUTRAL"
+    WAIT_FOR_SHORT_CONFIRMATION = "WAIT FOR SHORT CONFIRMATION"
+    SHORT_SETUP_FORMING = "SHORT SETUP FORMING"
+    SHORT_ACTIVE = "SHORT ACTIVE"
 
 
 class AlertType(str, Enum):
@@ -41,12 +61,42 @@ class TradePlan:
 
 
 @dataclass
+class ChecklistItem:
+    label: str
+    met: bool
+
+
+@dataclass
+class TradeReadiness:
+    score: float  # 0–100
+    direction: str  # long | short | neutral
+    label: str = "Not Tradeable"
+    missing: list[ChecklistItem] = field(default_factory=list)
+
+
+@dataclass
 class TradeDecision:
     decision: Decision
-    confidence: float  # 0-100
-    long_score: float
-    short_score: float
+    trade_state: TradeState = TradeState.NEUTRAL
+    confidence: float = 0.0
+    long_score: float = 0.0
+    short_score: float = 0.0
     wait_score: float = 0.0
+    market_bias: MarketBias = MarketBias.NEUTRAL
+    market_bias_reason: str = ""
+    long_edge_band: str = "No Edge"
+    short_edge_band: str = "No Edge"
+    conflict_level: str = "LOW"
+    conflict_reasons: list[str] = field(default_factory=list)
+    major_blockers: list[str] = field(default_factory=list)
+    context_items: list[str] = field(default_factory=list)
+    trigger_items: list[str] = field(default_factory=list)
+    to_become_long: list[ChecklistItem] = field(default_factory=list)
+    to_become_short: list[ChecklistItem] = field(default_factory=list)
+    trade_readiness: TradeReadiness = field(
+        default_factory=lambda: TradeReadiness(0.0, "neutral")
+    )
+    rejection_detail: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     plan: TradePlan = field(default_factory=TradePlan)

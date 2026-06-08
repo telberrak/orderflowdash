@@ -7,39 +7,51 @@ from unittest.mock import MagicMock, patch
 import pytest
 from starlette.testclient import TestClient
 
+from datetime import datetime, timezone
+
 from orderflowdash.data.market_state import Bar, MarketSnapshot
 from orderflowdash.web.app import create_app
 from orderflowdash.web.panels import ALL_PANELS
 
 
 def _sample_bars() -> list[Bar]:
-    from datetime import datetime, timezone
-
-    return [
-        Bar(
-            datetime(2025, 6, 2, 5, 0, tzinfo=timezone.utc),
-            5900.0,
-            5901.0,
-            5899.0,
-            5900.5,
-            1000.0,
+    bars: list[Bar] = []
+    for i in range(8):
+        o = 5898.0 + i * 0.25
+        c = o + 0.35
+        bars.append(
+            Bar(
+                datetime(2025, 6, 2, 14, i, tzinfo=timezone.utc),
+                o,
+                c + 0.5,
+                o - 0.25,
+                c,
+                1000.0,
+                buy_volume=600,
+                sell_volume=400,
+            )
         )
-    ]
+    return bars
 
 
 @pytest.fixture
 def client() -> TestClient:
     fake_service = MagicMock()
     fake_service.connected = True
+    fake_service.use_ibkr = False
     fake_service.worker_enabled = True
     fake_service.is_simulation = True
     fake_service.worker_health.running = True
-    fake_service.worker_health.last_error = None
+    fake_service.worker_health.last_poll_at = datetime.now(timezone.utc)
     snap = MarketSnapshot(
         symbol="ES",
         timeframe="5m",
         current_price=5900.5,
+        timestamp=datetime(2025, 6, 2, 14, 30, tzinfo=timezone.utc),
         bars=_sample_bars(),
+        buy_volume=1450.0,
+        sell_volume=550.0,
+        delta=900.0,
         poc=5900.0,
         vah=5904.0,
         val=5897.0,
@@ -49,18 +61,35 @@ def client() -> TestClient:
     )
     entry = MagicMock()
     entry.snapshot = snap
+    entry.bundle = None
+    entry.updated_at = datetime.now(timezone.utc)
+    entry.version = 1
+    fake_service.connection_status.return_value = (True, True)
+    fake_service.set_simulation_speed = MagicMock()
+    fake_service.fast_forward_simulation = MagicMock()
+    fake_service.reset_instrument_state = MagicMock()
+    fake_service.clear_timeframe_cache = MagicMock()
+    fake_service.clear_session_cache = MagicMock()
     fake_service.get_entry.return_value = entry
     fake_service.get_snapshot.return_value = snap
+    fake_service.tick_simulation.return_value = entry
+    fake_service.refresh_simulation.return_value = entry
     fake_service.update_subscription = MagicMock()
     fake_service.set_simulation_playing = MagicMock()
     fake_service.reset_simulation = MagicMock()
-    fake_service.tick_simulation = MagicMock()
-    fake_service.refresh_simulation = MagicMock()
+    fake_service.tick_simulation = MagicMock(return_value=entry)
+    fake_service.refresh_simulation = MagicMock(return_value=entry)
     fake_service.get_simulation_status.return_value = None
     fake_service.get_bundle.return_value = None
     fake_service.store = MagicMock()
 
     with patch("orderflowdash.web.context.DashboardContext._ensure_service", return_value=fake_service):
+        from orderflowdash.web.app import get_context
+
+        ctx = get_context()
+        ctx._data_service = fake_service
+        ctx._service_init_pending = False
+        ctx._service_key = "live_127.0.0.1_7497"
         yield TestClient(create_app())
 
 
@@ -68,7 +97,9 @@ def test_dashboard_renders_all_panel_slots(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
     html = response.text
-    assert "ORDERFLOWDASH" in html
+    assert "MARKET TIME" in html
+    assert "btn-ff" in html
+    assert "sel-speed" in html
     assert "ofdash-price-chart" in html
     assert "chart-bootstrap" in html
     assert "auction-panel" in html
@@ -110,8 +141,8 @@ def test_api_chart_figure(client: TestClient) -> None:
     response = client.get("/api/chart/figure")
     assert response.status_code == 200
     data = response.json()
-    assert data["symbol_label"] == "ES · 5m · NY OPEN · SIMULATION"
-    assert data["chart_key"] == "ES:5m:NY OPEN:SIMULATION"
+    assert data["symbol_label"] == "ES · 5m · NY OPEN · LIVE"
+    assert data["chart_key"] == "ES:5m:NY OPEN:LIVE"
     assert "figure" in data
     assert "data" in data["figure"]
 
@@ -295,14 +326,25 @@ def test_api_state_json(client: TestClient) -> None:
     assert data["timeframe"] == "5m"
     assert "meta" in data
     assert data["meta"]["tick_size"] == 0.25
-    assert "uptime" in data
-    assert "time_et" in data
+    assert data["connection_label"] in ("CONNECTED", "DISCONNECTED", "CONNECTED - NO DATA")
+    assert data["worker_label"] in ("OK", "LAGGING", "STOPPED")
+    assert "market_time" in data
+
+
+def test_ws_live_hydrates(client: TestClient) -> None:
+    with client.websocket_connect("/ws/live") as ws:
+        system = ws.receive_json()
+        assert system["type"] == "system"
+        assert system["symbol"] == "ES"
+        chart = ws.receive_json()
+        assert chart["type"] == "chart"
+        assert "figure" in chart
 
 
 def test_api_control_changes_symbol(client: TestClient) -> None:
     response = client.post(
         "/api/control",
-        json={"action": "update", "symbol": "NQ", "timeframe": "5m", "session": "NY OPEN"},
+        json={"action": "update", "symbol": "NQ", "timeframe": "5m", "session": "NY Open"},
     )
     assert response.status_code == 200
     data = response.json()
@@ -311,7 +353,13 @@ def test_api_control_changes_symbol(client: TestClient) -> None:
 
 
 def test_api_control_simulation_mode(client: TestClient) -> None:
-    client.post("/api/control", json={"action": "set_live"})
+    live_resp = client.post("/api/control", json={"action": "set_live"})
+    assert live_resp.status_code == 200
+    live_data = live_resp.json()
+    assert live_data["data_mode"] == "live"
+    assert live_data["data_label"] == "LIVE"
+    assert live_data["connection_label"] in ("CONNECTING", "CONNECTED", "CONNECTED - NO DATA")
+
     data = client.get("/api/state").json()
     assert data["data_mode"] == "live"
     assert data["data_label"] == "LIVE"

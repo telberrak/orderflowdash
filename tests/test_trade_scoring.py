@@ -98,14 +98,14 @@ def _base_inputs(
 
 def test_long_score_higher_with_bullish_inputs() -> None:
     auction, structure, orderflow, behaviour, liquidity, rr_long, rr_short = _base_inputs()
-    long_score = compute_long_score(
+    long_score, _ = compute_long_score(
         auction, structure, orderflow, behaviour, liquidity, rr_long
     )
-    short_score = compute_short_score(
+    short_score, _ = compute_short_score(
         auction, structure, orderflow, behaviour, liquidity, rr_short
     )
     assert long_score > short_score
-    assert long_score >= 75
+    assert long_score >= 60
 
 
 def test_short_score_higher_with_bearish_inputs() -> None:
@@ -138,10 +138,10 @@ def test_short_score_higher_with_bearish_inputs() -> None:
         initiative_score=40.0,
         price_direction="DOWN",
     )
-    long_score = compute_long_score(
+    long_score, _ = compute_long_score(
         auction, structure, orderflow, behaviour, liquidity, rr_long
     )
-    short_score = compute_short_score(
+    short_score, _ = compute_short_score(
         auction, structure, orderflow, behaviour, liquidity, rr_short
     )
     assert short_score > long_score
@@ -212,7 +212,7 @@ def test_wait_score_increases_when_scores_balanced() -> None:
 
 def test_seller_absorption_penalizes_long_score() -> None:
     auction, structure, orderflow, behaviour, liquidity, rr_long, rr_short = _base_inputs()
-    clean = compute_long_score(
+    clean, _ = compute_long_score(
         auction, structure, orderflow, behaviour, liquidity, rr_long
     )
     absorbed = BehaviourResult(
@@ -224,7 +224,7 @@ def test_seller_absorption_penalizes_long_score() -> None:
         initiative_score=10.0,
         price_direction="UP",
     )
-    penalized = compute_long_score(
+    penalized, _ = compute_long_score(
         auction, structure, orderflow, absorbed, liquidity, rr_long
     )
     assert penalized < clean

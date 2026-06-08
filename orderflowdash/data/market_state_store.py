@@ -6,6 +6,8 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from collections.abc import Callable
+
 from orderflowdash.data.market_state import MarketSnapshot
 from orderflowdash.engines.pipeline import AnalysisBundle
 
@@ -31,6 +33,9 @@ class WorkerHealth:
     poll_count: int = 0
 
 
+StoreListener = Callable[["MarketStateEntry", str], None]
+
+
 class MarketStateStore:
     """Thread-safe symbol/timeframe → latest market state."""
 
@@ -39,6 +44,11 @@ class MarketStateStore:
         self._entries: dict[str, MarketStateEntry] = {}
         self._version = 0
         self._health = WorkerHealth()
+        self._listener: StoreListener | None = None
+
+    def set_listener(self, listener: StoreListener | None) -> None:
+        with self._lock:
+            self._listener = listener
 
     def put(
         self,
@@ -47,8 +57,11 @@ class MarketStateStore:
         snapshot: MarketSnapshot,
         bundle: AnalysisBundle | None,
         error: str | None = None,
+        *,
+        update_kind: str = "tick",
     ) -> MarketStateEntry:
         key = state_key(symbol, timeframe)
+        listener: StoreListener | None
         with self._lock:
             self._version += 1
             entry = MarketStateEntry(
@@ -59,7 +72,10 @@ class MarketStateStore:
                 version=self._version,
             )
             self._entries[key] = entry
-            return entry
+            listener = self._listener
+        if listener is not None:
+            listener(entry, update_kind)
+        return entry
 
     def get(self, symbol: str, timeframe: str) -> MarketStateEntry | None:
         with self._lock:
@@ -68,6 +84,18 @@ class MarketStateStore:
     def get_all(self) -> dict[str, MarketStateEntry]:
         with self._lock:
             return dict(self._entries)
+
+    def clear_symbol(self, symbol: str) -> None:
+        sym = symbol.upper()
+        prefix = f"{sym}:"
+        with self._lock:
+            for key in [k for k in self._entries if k.startswith(prefix)]:
+                del self._entries[key]
+
+    def clear_entry(self, symbol: str, timeframe: str) -> None:
+        key = state_key(symbol, timeframe)
+        with self._lock:
+            self._entries.pop(key, None)
 
     @property
     def version(self) -> int:

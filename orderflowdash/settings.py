@@ -1,9 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import yaml
+
+
+def _settings_kwargs(cls: type, raw: dict | None) -> dict:
+    allowed = {f.name for f in fields(cls)}
+    return {k: v for k, v in (raw or {}).items() if k in allowed}
 
 
 @dataclass
@@ -13,6 +18,9 @@ class IBKRSettings:
     client_id: int = 10
     reconnect_interval_sec: float = 5.0
     historical_cache_sec: float = 30.0
+    full_snapshot_interval_sec: float = 30.0
+    enabled: bool = False
+    log_data: bool = True
 
 
 @dataclass
@@ -31,6 +39,8 @@ class SessionSettings:
     overnight_start_hour_et: int = 18
     rth_start_hour_et: int = 9
     rth_start_minute_et: int = 30
+    # HTF bar buckets for 4H resample + live candle: UTC | America/New_York
+    htf_bar_timezone: str = "UTC"
 
 
 @dataclass
@@ -71,7 +81,8 @@ class SimulationSettings:
 @dataclass
 class WorkerSettings:
     enabled: bool = True
-    poll_interval_sec: float = 1.0
+    poll_interval_sec: float = 0.5
+    analysis_interval_sec: float = 5.0
     mock_poll_interval_sec: float = 3.0
     simulation_poll_interval_sec: float = 1.0
     symbols: list[str] = field(default_factory=list)  # empty = focus symbol only
@@ -109,13 +120,19 @@ def load_settings(path: Path | str | None = None) -> AppSettings:
         if optional in ticks_raw and ticks_raw[optional] is None:
             ticks_raw[optional] = ""
 
+    ibkr_raw = dict(raw.get("ibkr", {}))
+    if os.environ.get("ORDERFLOWDASH_USE_IBKR", "").strip().lower() in ("1", "true", "yes"):
+        ibkr_raw["enabled"] = True
+
     return AppSettings(
-        ibkr=IBKRSettings(**raw.get("ibkr", {})),
-        alerts=AlertSettings(**raw.get("alerts", {})),
-        session=SessionSettings(**raw.get("session", {})),
-        volume_profile=VolumeProfileSettings(**raw.get("volume_profile", {})),
-        postgres=PostgresSettings(**postgres_raw),
-        ticks_table=TicksTableSettings(**ticks_raw),
-        simulation=SimulationSettings(**raw.get("simulation", {})),
-        worker=WorkerSettings(**raw.get("worker", {})),
+        ibkr=IBKRSettings(**_settings_kwargs(IBKRSettings, ibkr_raw)),
+        alerts=AlertSettings(**_settings_kwargs(AlertSettings, raw.get("alerts"))),
+        session=SessionSettings(**_settings_kwargs(SessionSettings, raw.get("session"))),
+        volume_profile=VolumeProfileSettings(
+            **_settings_kwargs(VolumeProfileSettings, raw.get("volume_profile"))
+        ),
+        postgres=PostgresSettings(**_settings_kwargs(PostgresSettings, postgres_raw)),
+        ticks_table=TicksTableSettings(**_settings_kwargs(TicksTableSettings, ticks_raw)),
+        simulation=SimulationSettings(**_settings_kwargs(SimulationSettings, raw.get("simulation"))),
+        worker=WorkerSettings(**_settings_kwargs(WorkerSettings, raw.get("worker"))),
     )

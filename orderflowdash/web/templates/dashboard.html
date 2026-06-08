@@ -19,11 +19,12 @@
             <span>INSTRUMENT</span>
             <span>TIMEFRAME</span>
             <span>SESSION</span>
-            <span></span>
-            <span></span>
-            <span></span>
-            <span></span>
-            <span></span>
+            <span class="sim-only">PLAY</span>
+            <span class="sim-only">PAUSE</span>
+            <span class="sim-only">FF</span>
+            <span class="sim-only">RESET</span>
+            <span class="sim-only">SPEED</span>
+            <span>MODE</span>
           </div>
           <div class="ctrl-row">
             <select id="sel-symbol" class="ctrl-select" aria-label="Instrument">
@@ -33,7 +34,7 @@
             </select>
             <select id="sel-timeframe" class="ctrl-select" aria-label="Timeframe">
               {% for tf in state.timeframes %}
-              <option value="{{ tf }}" {% if tf == state.timeframe %}selected{% endif %}>{{ tf }}</option>
+              <option value="{{ tf }}" {% if tf == state.timeframe_display %}selected{% endif %}>{{ tf }}</option>
               {% endfor %}
             </select>
             <select id="sel-session" class="ctrl-select" aria-label="Session">
@@ -41,22 +42,30 @@
               <option value="{{ sess }}" {% if sess == state.session %}selected{% endif %}>{{ sess }}</option>
               {% endfor %}
             </select>
-            <button type="button" class="btn-transport btn-play" id="btn-play" title="Play" {% if not state.is_simulation %}disabled{% endif %}>▶</button>
-            <button type="button" class="btn-transport btn-pause" id="btn-pause" title="Pause" {% if not state.is_simulation %}disabled{% endif %}>⏸</button>
-            <button type="button" class="btn-transport btn-stop" id="btn-stop" title="Reset" {% if not state.is_simulation %}disabled{% endif %}>⏹</button>
-            <button type="button" class="btn-mode btn-simulation {% if state.is_simulation %}active{% endif %}" id="btn-simulation">SIMULATION</button>
-            <button type="button" class="btn-mode btn-live {% if not state.is_simulation %}active{% endif %}" id="btn-live">LIVE</button>
+            <button type="button" class="btn-transport btn-play sim-only" id="btn-play" title="Play" {% if not state.is_simulation %}disabled{% endif %}>▶</button>
+            <button type="button" class="btn-transport btn-pause sim-only" id="btn-pause" title="Pause" {% if not state.is_simulation %}disabled{% endif %}>⏸</button>
+            <button type="button" class="btn-transport btn-ff sim-only" id="btn-ff" title="Fast Forward" {% if not state.is_simulation %}disabled{% endif %}>⏩</button>
+            <button type="button" class="btn-transport btn-stop sim-only" id="btn-stop" title="Reset" {% if not state.is_simulation %}disabled{% endif %}>⏹</button>
+            <select id="sel-speed" class="ctrl-select sim-only" aria-label="Simulation speed" {% if not state.is_simulation %}disabled{% endif %}>
+              {% for speed in state.sim_speeds %}
+              <option value="{{ speed }}" {% if speed == state.sim_speed %}selected{% endif %}>{{ speed }}x</option>
+              {% endfor %}
+            </select>
+            <div class="mode-toggle">
+              <button type="button" class="btn-mode btn-simulation {% if state.is_simulation %}active{% endif %}" id="btn-simulation">SIMULATION</button>
+              <button type="button" class="btn-mode btn-live {% if not state.is_simulation %}active{% endif %}" id="btn-live">LIVE</button>
+            </div>
           </div>
         </div>
       </div>
     </header>
 
     <div class="status-bar" id="status-bar">
-      <span>CONNECTION: <span class="status-connected" id="st-connection">● {{ state.connection_label }}</span></span>
-      <span>DATA: <span class="status-data" id="st-data">{{ state.data_label }}</span></span>
-      <span>WORKER: <span class="status-worker" id="st-worker">{{ state.worker_label }}</span></span>
+      <span>CONNECTION: <span class="status-connected {{ state.connection_css }}" id="st-connection">● {{ state.connection_label }}</span></span>
+      <span>DATA: <span class="status-data {{ state.data_css }}" id="st-data">{{ state.data_label }}</span></span>
+      <span>WORKER: <span class="status-worker {{ state.worker_css }}" id="st-worker">{{ state.worker_label }}</span></span>
       <span>UPTIME: <span id="st-uptime">{{ state.uptime }}</span></span>
-      <span>TIME: <span id="st-time">{{ state.time_et }}</span></span>
+      <span>MARKET TIME: <span id="st-time">{{ state.market_time }}</span></span>
     </div>
 
     <div class="dash-grid">
@@ -109,6 +118,6 @@
   </div>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
   <script id="chart-bootstrap" type="application/json">{{ chart_payload | tojson }}</script>
-  <script src="/static/dashboard.js"></script>
+  <script src="/static/dashboard.js?v=14"></script>
 </body>
 </html>

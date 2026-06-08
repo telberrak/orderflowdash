@@ -241,16 +241,24 @@ def test_primary_bias_matches_highest_probability() -> None:
     result = _analyze()
     probs = _prob_map(result)
     top_key = max(probs, key=probs.get)  # type: ignore[arg-type]
-    assert result.primary_key == top_key
-    assert result.primary_bias == PRIMARY_LABELS[top_key]
-    assert result.confidence_pct == probs[top_key]
+    top_pct = probs[top_key]
+    if top_pct >= 50:
+        assert result.primary_key == top_key
+        assert result.primary_bias == PRIMARY_LABELS[top_key]
+    else:
+        assert result.primary_key == "none"
+        assert result.primary_bias == "NO STATISTICAL EDGE"
+    assert result.confidence_pct == top_pct
 
 
 def test_engine_bearish_extension_favors_bear_reversal() -> None:
     result = _analyze()
 
     assert result.bearish_reversal >= result.bullish_reversal
-    assert result.primary_key in ("bear_rev", "bear_cont", "bull_rev", "bull_cont")
+    if result.confidence_pct >= 50:
+        assert result.primary_key in ("bear_rev", "bear_cont", "bull_rev", "bull_cont")
+    else:
+        assert result.primary_key == "none"
 
 
 def test_bullish_continuation_when_context_aligns() -> None:

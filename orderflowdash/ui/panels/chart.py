@@ -34,7 +34,7 @@ def build_chart_payload(
     meta: InstrumentMetadata,
     timeframe: str,
     *,
-    session: str = "NY OPEN",
+    session: str = "NY Open",
     data_mode: str = "SIMULATION",
     chart_type: str = "Candlestick",
     embed_height: int = 200,

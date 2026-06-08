@@ -1,5 +1,7 @@
 # Panel Calculations Reference
 
+> **Updated reference:** See **[PANEL_LOGIC.md](PANEL_LOGIC.md)** for the current 3-layer decision model, weighted trade scoring, current-candle HTF bias, and chart-timeframe delta. This file is kept for detailed per-field notes; some decision/scoring/HTF sections here may be outdated.
+
 This document explains **how every value shown in each dashboard box is computed**, so you can verify correctness against the code.
 
 ## Data flow overview

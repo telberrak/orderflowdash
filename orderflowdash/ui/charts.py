@@ -242,7 +242,15 @@ def build_price_chart(
             continue
         styled_levels.append((float(raw), color, label, dash))
 
+    y_lo = min(b.low for b in bars)
+    y_hi = max(b.high for b in bars)
+    y_pad = max(tick_size * 12, (y_hi - y_lo) * 0.08, abs(price - y_hi), abs(y_lo - price))
+    view_lo = min(y_lo, price) - y_pad
+    view_hi = max(y_hi, price) + y_pad
+
     for level, color, label, dash in _merge_chart_levels(styled_levels, tick_size):
+        if level < view_lo - y_pad or level > view_hi + y_pad:
+            continue
         fig.add_hline(y=level, line=dict(color=color, width=1, dash=dash))
         fig.add_annotation(
             x=1.01,
@@ -295,6 +303,8 @@ def build_price_chart(
         linecolor=theme.GRID,
         tickformat=tick_format,
         dtick=tick_size,
+        range=[view_lo, view_hi],
+        autorange=False,
         **CROSSHAIR,
     )
 

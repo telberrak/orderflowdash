@@ -1,8 +1,10 @@
-"""Panel registry for dashboard skeleton (Phase 0)."""
+"""Panel registry and header control constants."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from orderflowdash.web.timeframes import display_timeframe, normalize_timeframe
 
 
 @dataclass(frozen=True)
@@ -42,5 +44,56 @@ ROW_DECISION: tuple[PanelSpec, ...] = (
 
 ALL_PANELS: tuple[PanelSpec, ...] = ROW_INTEL + ROW_MAIN + ROW_ANALYTICS + ROW_DECISION
 
-TIMEFRAMES: tuple[str, ...] = ("1m", "2m", "5m", "15m", "1H", "4H", "Daily", "Weekly", "Monthly")
-SESSIONS: tuple[str, ...] = ("NY OPEN", "LONDON", "ASIA", "RTH")
+# Internal timeframe keys (normalized for engines)
+TIMEFRAMES: tuple[str, ...] = (
+    "1m",
+    "2m",
+    "5m",
+    "15m",
+    "1H",
+    "4H",
+    "Daily",
+    "Weekly",
+    "Monthly",
+)
+
+# Header selector display order
+TIMEFRAME_OPTIONS: tuple[str, ...] = tuple(display_timeframe(tf) for tf in TIMEFRAMES)
+
+SESSIONS: tuple[str, ...] = (
+    "Asia",
+    "London",
+    "Pre-Market",
+    "NY Open",
+    "NY Midday",
+    "NY Afternoon",
+    "Power Hour",
+    "Full Session",
+    "Custom",
+)
+
+HEADER_INSTRUMENTS: tuple[str, ...] = (
+    "ES",
+    "MES",
+    "NQ",
+    "MNQ",
+    "CL",
+    "MCL",
+    "GC",
+    "MGC",
+    "RTY",
+    "YM",
+    "ZN",
+    "6E",
+)
+
+SIM_SPEEDS: tuple[int, ...] = (1, 2, 5, 10, 25, 50, 100)
+
+
+def header_instruments(registry_symbols: list[str]) -> list[str]:
+    allowed = {s.upper() for s in registry_symbols}
+    return [sym for sym in HEADER_INSTRUMENTS if sym in allowed]
+
+
+def is_valid_timeframe(timeframe: str) -> bool:
+    return normalize_timeframe(timeframe) in TIMEFRAMES

@@ -51,11 +51,12 @@ def _row(label: str, value: str, cls: str = "neutral") -> str:
 
 def render_inventory_panel(result: InventoryResult) -> str:
     if not result.data_available:
+        insufficient = "INSUFFICIENT DATA"
         rows = [
             _row("OVERNIGHT INVENTORY", result.overnight_inventory, "neutral"),
-            _row("INVENTORY BIAS", F.NAN, "neutral"),
-            _row("INVENTORY RISK", F.NAN, "neutral"),
-            _row("LIKELY MOTIVE", F.NAN, "neutral"),
+            _row("INVENTORY BIAS", insufficient, "neutral"),
+            _row("INVENTORY RISK", insufficient, "neutral"),
+            _row("LIKELY MOTIVE", insufficient, "neutral"),
         ]
         return f'<div class="inv-panel">{"".join(rows)}</div>'
 

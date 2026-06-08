@@ -136,17 +136,37 @@ def test_absorption_alert_conditions() -> None:
     snap = _snap(delta=500)
     bundle = _bundle(
         behaviour=BehaviourResult(
-            behaviour=BehaviourState.BUYER_ABSORPTION,
+            behaviour=BehaviourState.SELLER_ABSORPTION,
             acceptance=AcceptanceState.NONE,
             effort=0.72,
             result=0.20,
             summary="",
             initiative_score=0.0,
+            result_score=5.0,
         )
     )
     entries = engine.analyze(snap, bundle, meta)
     assert any("Seller absorption detected" in e.message for e in entries)
     assert any(e.severity == "WARN" and e.category == "ORDER FLOW" for e in entries)
+
+
+def test_buyer_absorption_alert_when_sellers_fail() -> None:
+    meta = InstrumentRegistry.from_yaml().get("ES")
+    engine = AlertLogEngine()
+    snap = _snap(delta=-500)
+    bundle = _bundle(
+        behaviour=BehaviourResult(
+            behaviour=BehaviourState.STRONG_BUYER_ABSORPTION,
+            acceptance=AcceptanceState.NONE,
+            effort=0.78,
+            result=0.35,
+            summary="",
+            initiative_score=-40.0,
+            result_score=-35.0,
+        )
+    )
+    entries = engine.analyze(snap, bundle, meta)
+    assert any("Buyer absorption detected" in e.message for e in entries)
 
 
 def test_poor_rr_warn() -> None:

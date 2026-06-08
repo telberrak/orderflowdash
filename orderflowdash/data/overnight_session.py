@@ -23,6 +23,24 @@ def overnight_ticks(ticks: list[Tick], settings: SessionSettings) -> list[Tick]:
     return [tick for tick in ticks if _is_overnight_timestamp(tick.timestamp, settings)]
 
 
+def rth_ticks(ticks: list[Tick], settings: SessionSettings) -> list[Tick]:
+    """Ticks at or after RTH open (9:30 ET by default). Timestamps converted to ET."""
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    rth_h = settings.rth_start_hour_et
+    rth_m = settings.rth_start_minute_et
+    out: list[Tick] = []
+    for tick in ticks:
+        ts = tick.timestamp
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=ZoneInfo("UTC"))
+        ts_et = ts.astimezone(et)
+        if ts_et.hour > rth_h or (ts_et.hour == rth_h and ts_et.minute >= rth_m):
+            out.append(tick)
+    return out
+
+
 def build_overnight_session(
     *,
     bars: list[Bar] | None = None,

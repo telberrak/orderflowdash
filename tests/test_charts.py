@@ -126,7 +126,7 @@ def test_build_chart_payload_includes_session_and_mode() -> None:
         snap,
         meta,
         "5m",
-        session="NY OPEN",
+        session="NY Open",
         data_mode="SIMULATION",
     )
     assert payload["chart_key"] == "ES:5m:NY OPEN:SIMULATION"

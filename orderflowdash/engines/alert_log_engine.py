@@ -7,6 +7,10 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from orderflowdash.data.market_state import BehaviourState, MarketSnapshot
+from orderflowdash.engines.absorption_exhaustion_engine import (
+    BUYER_ABSORPTION_STATES,
+    SELLER_ABSORPTION_STATES,
+)
 from orderflowdash.engines.acceptance_engine import AcceptanceEngine
 from orderflowdash.engines.decision_engine import DecisionEngine
 from orderflowdash.engines.pipeline import AnalysisBundle
@@ -178,36 +182,36 @@ class AlertLogEngine:
     ) -> None:
         delta = snapshot.delta
         effort = behaviour.effort
-        result = behaviour.result
+        result_score = behaviour.result_score
         current = behaviour.behaviour.value
 
         if (
-            behaviour.behaviour == BehaviourState.BUYER_ABSORPTION
-            and delta > 0
+            behaviour.behaviour in BUYER_ABSORPTION_STATES
+            and delta < 0
             and effort > 0.50
-            and result < 0.25
+            and result_score <= 15
         ):
             out.append(
                 _Candidate(
                     key="of:buyer_absorption",
                     severity="WARN",
                     category="ORDER FLOW",
-                    message="Buyer effort failing. Seller absorption detected.",
+                    message="Aggressive sellers active but price is not moving lower. Buyer absorption detected.",
                 )
             )
 
         if (
-            behaviour.behaviour == BehaviourState.SELLER_ABSORPTION
-            and delta < 0
+            behaviour.behaviour in SELLER_ABSORPTION_STATES
+            and delta > 0
             and effort > 0.50
-            and result < 0.25
+            and result_score <= 15
         ):
             out.append(
                 _Candidate(
                     key="of:seller_absorption",
                     severity="WARN",
                     category="ORDER FLOW",
-                    message="Seller effort failing. Buyer absorption detected.",
+                    message="Aggressive buyers active but price is not moving higher. Seller absorption detected.",
                 )
             )
 

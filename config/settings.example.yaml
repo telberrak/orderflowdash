@@ -2,8 +2,10 @@ ibkr:
   host: "127.0.0.1"
   port: 7497          # 7497 paper TWS, 7496 live, 4002 Gateway paper
   client_id: 10
+  enabled: false      # true or ORDERFLOWDASH_USE_IBKR=1 for live IBKR feed
   reconnect_interval_sec: 5
   historical_cache_sec: 30
+  log_data: true      # log quotes, bars, and ticks received from IBKR
 
 alerts:
   enabled: true
@@ -15,6 +17,7 @@ alerts:
 
 session:
   cache_dir: "data/cache"
+  htf_bar_timezone: UTC   # UTC | America/New_York
   overnight_start_hour_et: 18   # 6 PM ET overnight session start
   rth_start_hour_et: 9
   rth_start_minute_et: 30

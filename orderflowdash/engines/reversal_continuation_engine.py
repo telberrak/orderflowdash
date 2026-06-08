@@ -15,7 +15,11 @@ from orderflowdash.data.market_state import (
     ValuePosition,
     VwapPosition,
 )
-from orderflowdash.engines.absorption_exhaustion_engine import BehaviourResult
+from orderflowdash.engines.absorption_exhaustion_engine import (
+    BUYER_ABSORPTION_STATES,
+    SELLER_ABSORPTION_STATES,
+    BehaviourResult,
+)
 from orderflowdash.engines.auction_levels_engine import AuctionMapResult
 from orderflowdash.engines.liquidity_engine import LiquidityResult
 from orderflowdash.engines.market_structure_engine import MarketStructureResult
@@ -120,6 +124,11 @@ class ReversalContinuationEngine:
 
         primary_key = max(probs, key=probs.get)  # type: ignore[arg-type]
         top_pct = probs[primary_key]
+        if top_pct < 50:
+            primary_key = "none"
+            primary_bias = "NO STATISTICAL EDGE"
+        else:
+            primary_bias = PRIMARY_LABELS[primary_key]
         stretch = self._stretch_score(metrics)
         confirmation = self._confirmation_score(metrics)
 
@@ -138,18 +147,24 @@ class ReversalContinuationEngine:
         )
         consensus = self._consensus(tf_results)
 
-        reasons = self._top_reasons(reason_log, primary_key)
+        reasons = self._top_reasons(reason_log, primary_key if primary_key != "none" else max(probs, key=probs.get))  # type: ignore[arg-type]
         signals = self._signals(metrics)
-        explanation = self._explanation(metrics, primary_key)
+        explanation = (
+            "No outcome reaches 50% probability — treat as ambiguous, not directional."
+            if primary_key == "none"
+            else self._explanation(metrics, primary_key)
+        )
 
         return ReversalContinuationResult(
             bearish_reversal=probs["bear_rev"],
             bullish_reversal=probs["bull_rev"],
             bearish_continuation=probs["bear_cont"],
             bullish_continuation=probs["bull_cont"],
-            primary_bias=PRIMARY_LABELS[primary_key],
+            primary_bias=primary_bias,
             primary_key=primary_key,
-            confidence_label=self._confidence_label(top_pct),
+            confidence_label=(
+                "N/A" if primary_key == "none" else self._confidence_label(top_pct)
+            ),
             confidence_pct=top_pct,
             stretch_score=stretch,
             confirmation_score=confirmation,
@@ -192,8 +207,8 @@ class ReversalContinuationEngine:
         em_util = (abs(price - pdc) / em * 100.0) if em > 0 else 0.0
 
         pos_div, neg_div = self._delta_divergence(snapshot.bars)
-        buyer_abs = behaviour.behaviour == BehaviourState.BUYER_ABSORPTION
-        seller_abs = behaviour.behaviour == BehaviourState.SELLER_ABSORPTION
+        buyer_abs = behaviour.behaviour in BUYER_ABSORPTION_STATES
+        seller_abs = behaviour.behaviour in SELLER_ABSORPTION_STATES
         initiative_buy = behaviour.behaviour in INITIATIVE_BUY
         initiative_sell = behaviour.behaviour in INITIATIVE_SELL
 
@@ -210,10 +225,16 @@ class ReversalContinuationEngine:
         extended_above = pdc_pct >= 0.60 or vwap_sd_dist >= 1.0
         extended_below = pdc_pct <= -0.60 or vwap_sd_dist <= -1.0
         buying_effort_weak = (
-            behaviour.effort >= 0.55 and behaviour.result <= 0.25 and orderflow.delta > 0
+            behaviour.behaviour in BUYER_ABSORPTION_STATES
+            and behaviour.effort >= 0.55
+            and behaviour.result_score <= 15
+            and orderflow.delta > 0
         )
         selling_effort_weak = (
-            behaviour.effort >= 0.55 and behaviour.result <= 0.25 and orderflow.delta < 0
+            behaviour.behaviour in SELLER_ABSORPTION_STATES
+            and behaviour.effort >= 0.55
+            and behaviour.result_score <= 15
+            and orderflow.delta < 0
         )
 
         failed_bo_level = self._failed_breakout_level(snapshot, meta, price)

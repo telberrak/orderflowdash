@@ -38,6 +38,15 @@ class SessionTickAggregator:
         return list(self._ticks)
 
     def add(self, tick: Tick) -> None:
+        if self._ticks:
+            last = self._ticks[-1]
+            if (
+                last.timestamp == tick.timestamp
+                and last.price == tick.price
+                and last.size == tick.size
+                and last.side == tick.side
+            ):
+                return
         self._ticks.append(tick)
         self._append_to_disk(tick)
 

@@ -15,10 +15,16 @@ if command -v lsof >/dev/null 2>&1; then
 elif command -v fuser >/dev/null 2>&1; then
   fuser -k "${PORT}/tcp" 2>/dev/null || true
   sleep 1
+elif command -v powershell.exe >/dev/null 2>&1; then
+  powershell.exe -NoProfile -Command '
+    Get-NetTCPConnection -LocalPort '"$PORT"' -ErrorAction SilentlyContinue |
+      ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+  ' >/dev/null 2>&1 || true
+  sleep 1
 fi
 
 echo "Installing OrderFlowDash..."
 python -m pip install -e ".[dev,notifications]" -q
 
-echo "OrderFlowDash blank page: http://127.0.0.1:${PORT}"
+echo "OrderFlowDash: http://127.0.0.1:${PORT}"
 exec python -m orderflowdash.serve --port "$PORT"

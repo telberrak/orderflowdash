@@ -1,16 +1,36 @@
 (function () {
   'use strict';
 
-  const POLL_MS = 1000;
+  const SIM_POLL_MS = 800;
+  const LIVE_STATE_POLL_MS = 2000;
+  const LIVE_PANEL_POLL_MS = 5000;
+  const FALLBACK_POLL_MS = 15000;
+  const FETCH_OPTS = { cache: 'no-store' };
+
+  let chartMounted = false;
+  let chartResizeObserver = null;
+  let lastChartKey = null;
+  let lastDataMode = null;
+  let lastStoreVersion = null;
+  let controlInFlight = false;
+  let panelsRefreshing = false;
+  let lastWorkerOk = null;
+  let panelsRefreshQueued = false;
+  let wsConnected = false;
+  let wsBackoff = 1000;
+  let pendingQuoteRef = null;
+  let quoteRafRef = null;
+  let simPollHandle = null;
+
+  function apiGet(path) {
+    return fetch(path, FETCH_OPTS);
+  }
+
   const PLOTLY_CONFIG = {
     displayModeBar: false,
     displaylogo: false,
     responsive: true,
   };
-
-  let chartMounted = false;
-  let chartResizeObserver = null;
-  let lastChartKey = null;
 
   function payload(extra) {
     return {
@@ -99,7 +119,7 @@
 
   async function refreshChart() {
     try {
-      const res = await fetch('/api/chart/figure');
+      const res = await apiGet('/api/chart/figure');
       if (res.ok) applyChartPayload(await res.json());
     } catch (_) { /* ignore */ }
   }
@@ -108,7 +128,7 @@
     const body = document.querySelector('#panel-intel-mkt .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/intel-mkt');
+      const res = await apiGet('/api/partial/intel-mkt');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -117,7 +137,7 @@
     const body = document.querySelector('#panel-intel-news .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/intel-alertes');
+      const res = await apiGet('/api/partial/intel-alertes');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -126,7 +146,7 @@
     const body = document.querySelector('#panel-intel-day .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/intel-day');
+      const res = await apiGet('/api/partial/intel-day');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -135,7 +155,7 @@
     const body = document.querySelector('#panel-intel-inv .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/intel-inv');
+      const res = await apiGet('/api/partial/intel-inv');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -144,7 +164,7 @@
     const body = document.querySelector('#panel-intel-vol .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/intel-vol');
+      const res = await apiGet('/api/partial/intel-vol');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -153,7 +173,7 @@
     const body = document.querySelector('#panel-auction .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/auction');
+      const res = await apiGet('/api/partial/auction');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -162,7 +182,7 @@
     const body = document.querySelector('#panel-htf .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/htf');
+      const res = await apiGet('/api/partial/htf');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -171,7 +191,7 @@
     const body = document.querySelector('#panel-acceptance .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/acceptance');
+      const res = await apiGet('/api/partial/acceptance');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -180,7 +200,7 @@
     const body = document.querySelector('#panel-orderflow .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/orderflow');
+      const res = await apiGet('/api/partial/orderflow');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -189,7 +209,7 @@
     const body = document.querySelector('#panel-behaviour .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/behaviour');
+      const res = await apiGet('/api/partial/behaviour');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -198,7 +218,7 @@
     const body = document.querySelector('#panel-liquidity .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/liquidity');
+      const res = await apiGet('/api/partial/liquidity');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -207,7 +227,7 @@
     const body = document.querySelector('#panel-rr .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/rr');
+      const res = await apiGet('/api/partial/rr');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -216,7 +236,7 @@
     const body = document.querySelector('#panel-trade-quality .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/trade-quality');
+      const res = await apiGet('/api/partial/trade-quality');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -225,7 +245,7 @@
     const body = document.querySelector('#panel-scores .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/scores');
+      const res = await apiGet('/api/partial/scores');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -234,7 +254,7 @@
     const body = document.querySelector('#panel-decision .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/decision');
+      const res = await apiGet('/api/partial/decision');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
@@ -243,42 +263,180 @@
     const body = document.querySelector('#panel-alerts .panel-body');
     if (!body) return;
     try {
-      const res = await fetch('/api/partial/alerts');
+      const res = await apiGet('/api/partial/alerts');
       if (res.ok) body.innerHTML = await res.text();
     } catch (_) { /* ignore */ }
   }
 
+  function setPanelHtml(panelId, html) {
+    const body = document.querySelector('#panel-' + panelId + ' .panel-body');
+    if (body && html != null) body.innerHTML = html;
+  }
+
+  function applyLiveQuote(state) {
+    if (!state || state.current_price == null || state.current_price <= 0) return;
+    const price = Number(state.current_price).toFixed(2);
+    const auction = document.querySelector('#panel-auction .auction-price');
+    if (auction) auction.textContent = price;
+    const ohlc = document.getElementById('chart-ohlc');
+    if (ohlc && state.ohlc) {
+      ohlc.textContent = state.ohlc;
+      ohlc.className = 'chart-ohlc ' + (state.ohlc_class || 'neutral');
+    }
+  }
+
+  function applyCriticalPanels(data) {
+    if (!data) return;
+    setPanelHtml('auction', data.auction);
+    setPanelHtml('orderflow', data.orderflow);
+    setPanelHtml('htf', data.htf);
+    setPanelHtml('acceptance', data.acceptance);
+    setPanelHtml('scores', data.scores);
+    setPanelHtml('decision', data.decision);
+  }
+
+  function applyDeferredPanels(data) {
+    if (!data) return;
+    setPanelHtml('intel-mkt', data['intel-mkt']);
+    setPanelHtml('intel-vol', data['intel-vol']);
+    setPanelHtml('intel-inv', data['intel-inv']);
+    setPanelHtml('intel-day', data['intel-day']);
+    setPanelHtml('intel-news', data['intel-news']);
+    setPanelHtml('behaviour', data.behaviour);
+    setPanelHtml('liquidity', data.liquidity);
+    setPanelHtml('rr', data.rr);
+    setPanelHtml('trade-quality', data['trade-quality']);
+    setPanelHtml('alerts', data.alerts);
+  }
+
+  function applyQuoteMessage(msg) {
+    applyLiveQuote(msg);
+    if (msg.store_version != null) {
+      lastStoreVersion = msg.store_version;
+    }
+    const conn = document.getElementById('st-connection');
+    if (conn && msg.connection_label) {
+      conn.textContent = '● ' + msg.connection_label;
+      setConnectionClass(conn, msg.connection_css || '');
+    }
+    const worker = document.getElementById('st-worker');
+    if (worker && msg.worker_label) {
+      worker.textContent = msg.worker_label;
+      setWorkerClass(worker, msg.worker_css || '');
+    }
+    const timeEl = document.getElementById('st-time');
+    if (timeEl && msg.market_time) {
+      timeEl.textContent = msg.market_time;
+    }
+    const delayEl = document.getElementById('footer-delay');
+    if (delayEl && msg.data_delay_ms != null) {
+      delayEl.textContent = msg.data_delay_ms;
+    }
+    lastWorkerOk = Boolean(msg.worker_ok);
+  }
+
+  function flushQuoteUi() {
+    quoteRafRef = null;
+    if (pendingQuoteRef) {
+      applyQuoteMessage(pendingQuoteRef);
+      pendingQuoteRef = null;
+    }
+  }
+
+  function applyWsMessage(msg) {
+    if (!msg || !msg.type) return;
+    switch (msg.type) {
+      case 'system':
+        applyState(msg);
+        break;
+      case 'quote':
+        pendingQuoteRef = msg;
+        if (quoteRafRef == null) {
+          quoteRafRef = requestAnimationFrame(flushQuoteUi);
+        }
+        break;
+      case 'panels_critical':
+        applyCriticalPanels(msg.panels);
+        break;
+      case 'panels_deferred':
+        applyDeferredPanels(msg.panels);
+        break;
+      case 'chart':
+        applyChartPayload(msg);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function connectWs() {
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(proto + '://' + window.location.host + '/ws/live');
+    socket.onopen = function () {
+      wsConnected = true;
+      wsBackoff = 1000;
+    };
+    socket.onmessage = function (ev) {
+      try {
+        applyWsMessage(JSON.parse(ev.data));
+      } catch (_) { /* ignore */ }
+    };
+    socket.onclose = function () {
+      wsConnected = false;
+      setTimeout(connectWs, wsBackoff);
+      wsBackoff = Math.min(wsBackoff * 2, 30000);
+    };
+  }
+
+  async function refreshCriticalPanelsBatch() {
+    try {
+      const res = await apiGet('/api/partials/critical');
+      if (!res.ok) return;
+      applyCriticalPanels(await res.json());
+    } catch (_) { /* ignore */ }
+  }
+
+  function refreshCriticalPanels() {
+    return refreshCriticalPanelsBatch();
+  }
+
+  async function refreshDeferredPanelsBatch() {
+    try {
+      const res = await apiGet('/api/partials/deferred');
+      if (!res.ok) return;
+      applyDeferredPanels(await res.json());
+    } catch (_) { /* ignore */ }
+  }
+
+  function refreshDeferredPanels() {
+    return refreshDeferredPanelsBatch();
+  }
+
   async function refreshPanels() {
-    await Promise.all([
-      refreshIntelMkt(),
-      refreshIntelVol(),
-      refreshIntelInv(),
-      refreshIntelDay(),
-      refreshIntelAlertes(),
-      refreshChart(),
-      refreshAuction(),
-      refreshHtf(),
-      refreshAcceptance(),
-      refreshOrderflow(),
-      refreshBehaviour(),
-      refreshLiquidity(),
-      refreshRr(),
-      refreshTradeQuality(),
-      refreshScores(),
-      refreshDecision(),
-      refreshAlerts(),
-    ]);
+    if (panelsRefreshing) {
+      panelsRefreshQueued = true;
+      return;
+    }
+    panelsRefreshing = true;
+    try {
+      await refreshCriticalPanels();
+    } finally {
+      panelsRefreshing = false;
+      if (panelsRefreshQueued) {
+        panelsRefreshQueued = false;
+        refreshPanels();
+      }
+    }
   }
 
-  function chartPollMs(state) {
-    return state && state.sim_playing ? 800 : 2000;
-  }
-
-  let chartPollHandle = null;
-  function scheduleChartPoll(state) {
-    const ms = chartPollMs(state);
-    if (chartPollHandle) clearInterval(chartPollHandle);
-    chartPollHandle = setInterval(refreshPanels, ms);
+  function scheduleSimPoll(state) {
+    if (simPollHandle) {
+      clearInterval(simPollHandle);
+      simPollHandle = null;
+    }
+    if (state.is_simulation && state.sim_playing) {
+      simPollHandle = setInterval(refreshPanels, SIM_POLL_MS);
+    }
   }
 
   function initChart() {
@@ -296,110 +454,256 @@
   }
 
   async function postControl(extra) {
-    const res = await fetch('/api/control', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload(extra)),
-    });
-    if (!res.ok) return;
-    applyState(await res.json());
-    refreshPanels();
+    if (controlInFlight) return;
+    controlInFlight = true;
+    setModeButtonsBusy(true);
+
+    const action = extra && extra.action;
+    if (action === 'set_live' || action === 'set_simulation') {
+      applyState({
+        data_mode: action === 'set_live' ? 'live' : 'simulation',
+        data_label: action === 'set_live' ? 'LIVE' : 'SIMULATION',
+        data_css: action === 'set_live' ? 'live' : 'sim',
+        is_simulation: action !== 'set_live',
+        connection_label: 'CONNECTING…',
+        connection_css: 'no-data',
+        worker_label: '…',
+        worker_css: 'lagging',
+        uptime: (document.getElementById('st-uptime') || {}).textContent || '',
+        market_time: (document.getElementById('st-time') || {}).textContent || '--:--:--',
+        time_et: (document.getElementById('st-time') || {}).textContent || '--:--:--',
+        data_delay_ms: 0,
+        sim_playing: false,
+        sim_speed: document.getElementById('sel-speed') ? document.getElementById('sel-speed').value : 1,
+        symbol: document.getElementById('sel-symbol').value,
+        timeframe: document.getElementById('sel-timeframe').value,
+        timeframe_display: document.getElementById('sel-timeframe').value,
+        session: document.getElementById('sel-session').value,
+        meta: {
+          symbol: document.getElementById('sel-symbol').value,
+          tick_size: 0.25,
+          point_value: 0,
+          multiplier: 0,
+          exchange: '',
+          currency: '',
+        },
+      });
+    }
+
+    try {
+      const res = await fetch('/api/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload(extra)),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        throw new Error('Control request failed (' + res.status + ')');
+      }
+      applyState(await res.json());
+      lastChartKey = null;
+      lastStoreVersion = null;
+      await refreshPanels();
+      if (!wsConnected) {
+        refreshChart();
+        refreshDeferredPanels();
+      }
+    } catch (err) {
+      console.error('postControl failed:', err);
+      await pollState();
+    } finally {
+      controlInFlight = false;
+      setModeButtonsBusy(false);
+    }
   }
 
-  function setWorkerClass(el, label) {
-    el.classList.remove('ok', 'err', 'nan');
-    if (label === 'OK') el.classList.add('ok');
-    else if (label === 'ERR') el.classList.add('err');
-    else el.classList.add('nan');
+  function setModeButtonsBusy(busy) {
+    ['btn-live', 'btn-simulation'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = busy;
+    });
+  }
+
+  function bindClick(id, handler) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', handler);
+  }
+
+  function bindChange(id, handler) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', handler);
+  }
+
+  function setWorkerClass(el, css) {
+    el.classList.remove('ok', 'err', 'nan', 'lagging', 'stopped');
+    if (css) el.classList.add(css);
+  }
+
+  function setConnectionClass(el, css) {
+    el.classList.remove('connected', 'no-data', 'disconnected');
+    if (css) el.classList.add(css);
+  }
+
+  function setSimControlsVisible(isSim) {
+    document.querySelectorAll('.sim-only').forEach(function (el) {
+      if (isSim) {
+        el.classList.remove('hidden');
+        el.disabled = false;
+      } else {
+        el.classList.add('hidden');
+        if (el.tagName === 'BUTTON' || el.tagName === 'SELECT') {
+          el.disabled = true;
+        }
+      }
+    });
   }
 
   function applyState(state) {
     const conn = document.getElementById('st-connection');
+    if (!conn) return;
+
     conn.textContent = '● ' + state.connection_label;
-    conn.className = state.connected ? 'status-connected' : 'status-worker err';
+    conn.className = 'status-connected';
+    setConnectionClass(conn, state.connection_css || (state.connected ? 'connected' : 'disconnected'));
 
     const data = document.getElementById('st-data');
-    data.textContent = state.data_label;
-    data.className = 'status-data ' + (state.is_simulation ? 'sim' : 'live');
+    if (data) {
+      data.textContent = state.data_label;
+      data.className = 'status-data ' + (state.data_css || (state.is_simulation ? 'sim' : 'live'));
+    }
 
     const worker = document.getElementById('st-worker');
-    worker.textContent = state.worker_label;
-    worker.className = 'status-worker';
-    setWorkerClass(worker, state.worker_label);
+    if (worker) {
+      worker.textContent = state.worker_label;
+      worker.className = 'status-worker';
+      setWorkerClass(worker, state.worker_css || state.worker_label.toLowerCase());
+    }
 
-    document.getElementById('st-uptime').textContent = state.uptime;
-    document.getElementById('st-time').textContent = state.time_et;
-    document.getElementById('footer-delay').textContent = state.data_delay_ms;
+    const uptimeEl = document.getElementById('st-uptime');
+    if (uptimeEl) uptimeEl.textContent = state.uptime;
+    const timeEl = document.getElementById('st-time');
+    if (timeEl) timeEl.textContent = state.market_time || state.time_et;
+    const delayEl = document.getElementById('footer-delay');
+    if (delayEl) delayEl.textContent = state.data_delay_ms;
 
     const meta = state.meta;
-    document.getElementById('footer-info').textContent =
-      'INSTRUMENT INFO: ' + meta.symbol +
-      ' | TICK SIZE: ' + meta.tick_size +
-      ' | POINT VALUE: $' + Math.round(meta.point_value) +
-      ' | CONTRACT MULTIPLIER: ' + Math.round(meta.multiplier) +
-      ' | EXCHANGE: ' + meta.exchange +
-      ' | CURRENCY: ' + meta.currency;
+    const footerInfo = document.getElementById('footer-info');
+    if (footerInfo && meta) {
+      footerInfo.textContent =
+        'INSTRUMENT INFO: ' + meta.symbol +
+        ' | TICK SIZE: ' + meta.tick_size +
+        ' | POINT VALUE: $' + Math.round(meta.point_value) +
+        ' | CONTRACT MULTIPLIER: ' + Math.round(meta.multiplier) +
+        ' | EXCHANGE: ' + meta.exchange +
+        ' | CURRENCY: ' + meta.currency;
+    }
+
+    applyLiveQuote(state);
 
     const chartTitle = document.querySelector('#panel-chart .panel-title');
-    if (chartTitle) chartTitle.textContent = 'CHART (' + state.timeframe.toUpperCase() + ')';
+    if (chartTitle) {
+      const tf = state.timeframe_display || state.timeframe;
+      chartTitle.textContent = 'CHART (' + String(tf).toUpperCase() + ')';
+    }
 
     const simBtn = document.getElementById('btn-simulation');
     const liveBtn = document.getElementById('btn-live');
-    simBtn.classList.toggle('active', state.is_simulation);
-    liveBtn.classList.toggle('active', !state.is_simulation);
+    if (simBtn) simBtn.classList.toggle('active', state.is_simulation);
+    if (liveBtn) liveBtn.classList.toggle('active', !state.is_simulation);
+    setSimControlsVisible(state.is_simulation);
 
-    const transportDisabled = !state.is_simulation;
-    ['btn-play', 'btn-pause', 'btn-stop'].forEach(function (id) {
-      document.getElementById(id).disabled = transportDisabled;
-    });
+    const modeChanged = lastDataMode !== null && lastDataMode !== state.data_mode;
+    if (modeChanged) {
+      lastChartKey = null;
+    }
+    lastDataMode = state.data_mode;
 
     if (document.getElementById('sel-symbol').value !== state.symbol) {
       document.getElementById('sel-symbol').value = state.symbol;
     }
-    if (document.getElementById('sel-timeframe').value !== state.timeframe) {
-      document.getElementById('sel-timeframe').value = state.timeframe;
+    const tfDisplay = state.timeframe_display || state.timeframe;
+    if (document.getElementById('sel-timeframe').value !== tfDisplay) {
+      document.getElementById('sel-timeframe').value = tfDisplay;
     }
     if (document.getElementById('sel-session').value !== state.session) {
       document.getElementById('sel-session').value = state.session;
     }
+    const speedEl = document.getElementById('sel-speed');
+    if (speedEl && String(speedEl.value) !== String(state.sim_speed)) {
+      speedEl.value = String(state.sim_speed);
+    }
 
-    scheduleChartPoll(state);
+    scheduleSimPoll(state);
   }
 
   async function pollState() {
     try {
-      const res = await fetch('/api/state');
-      if (res.ok) applyState(await res.json());
+      const res = await apiGet('/api/state');
+      if (!res.ok) return;
+      const state = await res.json();
+      applyState(state);
+      if (state.is_simulation) {
+        const workerNowOk = Boolean(state.worker_ok);
+        const versionChanged =
+          state.store_version != null && state.store_version !== lastStoreVersion;
+        if (versionChanged || (workerNowOk && lastWorkerOk === false)) {
+          if (versionChanged) {
+            lastStoreVersion = state.store_version;
+          }
+          lastWorkerOk = workerNowOk;
+          refreshPanels();
+        } else {
+          lastWorkerOk = workerNowOk;
+        }
+      }
     } catch (_) { /* ignore */ }
   }
 
-  document.getElementById('sel-symbol').addEventListener('change', function () {
+  bindChange('sel-symbol', function () {
     postControl({ action: 'update' });
   });
-  document.getElementById('sel-timeframe').addEventListener('change', function () {
+  bindChange('sel-timeframe', function () {
     postControl({ action: 'update' });
   });
-  document.getElementById('sel-session').addEventListener('change', function () {
+  bindChange('sel-session', function () {
     postControl({ action: 'update' });
   });
 
-  document.getElementById('btn-play').addEventListener('click', function () {
+  bindClick('btn-play', function () {
     postControl({ action: 'play' });
   });
-  document.getElementById('btn-pause').addEventListener('click', function () {
+  bindClick('btn-pause', function () {
     postControl({ action: 'pause' });
   });
-  document.getElementById('btn-stop').addEventListener('click', function () {
+  bindClick('btn-stop', function () {
     postControl({ action: 'stop' });
   });
-  document.getElementById('btn-simulation').addEventListener('click', function () {
+  bindClick('btn-ff', function () {
+    postControl({ action: 'fast_forward' });
+  });
+  bindChange('sel-speed', function () {
+    postControl({ action: 'update', sim_speed: parseInt(this.value, 10) });
+  });
+  bindClick('btn-simulation', function () {
     postControl({ action: 'set_simulation' });
   });
-  document.getElementById('btn-live').addEventListener('click', function () {
+  bindClick('btn-live', function () {
     postControl({ action: 'set_live' });
   });
 
   initChart();
-  setInterval(pollState, POLL_MS);
+  connectWs();
   pollState();
+  setInterval(pollState, LIVE_STATE_POLL_MS);
+  setInterval(function () {
+    if (lastDataMode === 'simulation') {
+      return;
+    }
+    refreshCriticalPanelsBatch();
+  }, LIVE_PANEL_POLL_MS);
+  setInterval(function () {
+    if (lastDataMode === 'simulation' || !wsConnected) {
+      pollState();
+    }
+  }, SIM_POLL_MS);
 })();

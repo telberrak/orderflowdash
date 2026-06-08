@@ -1,71 +1,65 @@
-"""Final Decision panel — verdict, confidence, and reason bullets."""
+"""Final Decision panel — market bias, trade state, readiness, blockers."""
 
 from __future__ import annotations
 
 from orderflowdash.engines.pipeline import AnalysisBundle
 from orderflowdash.models.instrument_metadata import InstrumentMetadata
-from orderflowdash.models.trade_decision import Decision, TradeDecision
+from orderflowdash.models.trade_decision import (
+    ChecklistItem,
+    MarketBias,
+    TradeDecision,
+    TradeState,
+)
 from orderflowdash.data.market_state import MarketSnapshot
 from orderflowdash.ui import format as F
 
 MAX_BULLETS = 6
 
 
-def _decision_cls(decision: Decision) -> str:
-    if decision == Decision.LONG:
+def _bias_cls(bias: MarketBias) -> str:
+    if bias in (MarketBias.STRONG_BULLISH, MarketBias.BULLISH):
         return "bull"
-    if decision == Decision.SHORT:
+    if bias in (MarketBias.STRONG_BEARISH, MarketBias.BEARISH):
         return "bear"
-    return "amber"
+    return "neutral"
 
 
-def _icon(kind: str) -> str:
-    if kind == "warn":
-        return "[!!]"
-    if kind == "observe":
-        return "⊘"
-    return "✓"
+def _state_cls(state: TradeState) -> str:
+    if state in (TradeState.LONG_ACTIVE, TradeState.LONG_SETUP_FORMING):
+        return "bull"
+    if state in (TradeState.SHORT_ACTIVE, TradeState.SHORT_SETUP_FORMING):
+        return "bear"
+    if "WAIT FOR" in state.value:
+        return "amber"
+    return "neutral"
 
 
-def _bullet(text: str, kind: str) -> str:
-    cls = "warn" if kind == "warn" else "observe" if kind == "observe" else "info"
+def _icon(met: bool) -> str:
+    return "✓" if met else "·"
+
+
+def _bullet(text: str, *, warn: bool = False) -> str:
+    cls = "warn" if warn else "info"
+    icon = "[!]" if warn else "✓"
     return (
         f'<div class="fd-bullet fd-{cls}">'
-        f'<span class="fd-icon">{F.esc(_icon(kind))}</span>'
+        f'<span class="fd-icon">{F.esc(icon)}</span>'
         f'<span class="fd-text">{F.esc(text)}</span>'
         f"</div>"
     )
 
 
-def _confidence(decision: TradeDecision) -> int:
-    if decision.decision == Decision.LONG:
-        return int(round(decision.long_score))
-    if decision.decision == Decision.SHORT:
-        return int(round(decision.short_score))
-    return int(round(max(decision.wait_score, decision.long_score, decision.short_score)))
-
-
-def _all_bullets(decision: TradeDecision) -> list[tuple[str, str]]:
-    bullets: list[tuple[str, str]] = []
-    seen: set[str] = set()
-
-    def add(text: str, kind: str) -> None:
-        key = text.strip().lower()
-        if not key or key in seen:
-            return
-        seen.add(key)
-        bullets.append((text, kind))
-
-    if decision.decision == Decision.WAIT:
-        for reason in decision.reasons:
-            add(reason, "warn")
-    else:
-        for reason in decision.reasons:
-            add(reason, "info")
-        for warning in decision.warnings:
-            add(warning, "observe")
-
-    return bullets[:MAX_BULLETS]
+def _checklist(title: str, items: list[ChecklistItem]) -> str:
+    if not items:
+        return ""
+    rows = "".join(
+        _bullet(
+            item.label if item.met else f"{item.label} (pending)",
+            warn=not item.met,
+        )
+        for item in items[:6]
+    )
+    return f'<div class="fd-section-hdr">{F.esc(title)}</div>{rows}'
 
 
 def render_decision_panel(
@@ -74,23 +68,47 @@ def render_decision_panel(
     meta: InstrumentMetadata,
 ) -> str:
     del snapshot, meta
-    decision = bundle.decision
-    verdict = decision.decision.value
-    cls = _decision_cls(decision.decision)
-    confidence = _confidence(decision)
+    d = bundle.decision
+    bias_cls = _bias_cls(d.market_bias)
+    state_cls = _state_cls(d.trade_state)
+    readiness = d.trade_readiness
 
-    bullets = "".join(_bullet(text, kind) for text, kind in _all_bullets(decision))
-    if not bullets:
-        bullets = _bullet("Awaiting sufficient market context", "observe")
+    blockers_html = ""
+    if d.major_blockers:
+        for b in d.major_blockers[:4]:
+            blockers_html += _bullet(b, warn=True)
+    else:
+        blockers_html = _bullet("None", warn=False)
+
+    missing_html = "".join(_bullet(line.replace("Missing: ", ""), warn=True) for line in d.rejection_detail[:4])
+
+    right = (
+        _checklist("TO BECOME LONG", d.to_become_long)
+        + _checklist("TO BECOME SHORT", d.to_become_short)
+        + '<div class="fd-section-hdr">MAJOR BLOCKERS</div>'
+        + blockers_html
+    )
+    if missing_html:
+        right = f'<div class="fd-section-hdr">MISSING</div>{missing_html}' + right
 
     return (
         '<div class="fd-panel">'
-        f'<div class="fd-left">'
-        f'<div class="fd-verdict {cls}">{F.esc(verdict)}</div>'
-        f'<div class="fd-conf-lbl">CONFIDENCE</div>'
-        f'<div class="fd-conf-val">{confidence}%</div>'
-        f"</div>"
-        f'<div class="fd-divider"></div>'
-        f'<div class="fd-right">{bullets}</div>'
+        '<div class="fd-left">'
+        '<div class="fd-conf-lbl">MARKET BIAS</div>'
+        f'<div class="fd-verdict {bias_cls}" style="font-size:calc(0.78rem * var(--panel-inner-scale))">'
+        f"{F.esc(d.market_bias.value)}</div>"
+        '<div class="fd-conf-lbl">TRADE STATE</div>'
+        f'<div class="fd-verdict {state_cls}" style="font-size:calc(0.78rem * var(--panel-inner-scale))">'
+        f"{F.esc(d.trade_state.value)}</div>"
+        '<div class="fd-conf-lbl">CONFIDENCE</div>'
+        f'<div class="fd-conf-val">{int(round(d.confidence))}%</div>'
+        '<div class="fd-readiness">'
+        f'<span class="fd-conf-lbl">READINESS </span>'
+        f'<span class="fd-conf-val">{int(round(readiness.score))}/100</span>'
+        f' <span class="fd-conf-lbl">({F.esc(readiness.label)})</span>'
+        "</div>"
+        "</div>"
+        '<div class="fd-divider"></div>'
+        f'<div class="fd-right">{right}</div>'
         "</div>"
     )

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
-from orderflowdash.data.market_state import Tick
+from orderflowdash.data.bar_builder import bar_bucket_start, resolve_htf_timezone, timeframe_minutes
+from orderflowdash.data.market_state import Bar, Tick
 
 
 @dataclass
@@ -15,6 +17,138 @@ class OrderFlowMetrics:
     trade_count: int = 0
     avg_trade_size: float = 0.0
     recent_ticks: list[Tick] = field(default_factory=list)
+
+
+def classify_ticks_tick_rule(ticks: list[Tick]) -> list[Tick]:
+    """Classify unknown sides using uptick/downtick rule (standard for historical ticks)."""
+    if not ticks:
+        return []
+    ordered = sorted(ticks, key=lambda t: t.timestamp)
+    out: list[Tick] = []
+    prev_price: float | None = None
+    for tick in ordered:
+        side = tick.side
+        if side == "unknown" and prev_price is not None:
+            if tick.price > prev_price:
+                side = "buy"
+            elif tick.price < prev_price:
+                side = "sell"
+        out.append(
+            Tick(
+                timestamp=tick.timestamp,
+                price=tick.price,
+                size=tick.size,
+                side=side,
+            )
+        )
+        prev_price = tick.price
+    return out
+
+
+def bar_buy_sell_delta(bar: Bar) -> tuple[float, float, float]:
+    """Return (buy, sell, delta) for one bar, inferring from OHLC if needed."""
+    buy = float(getattr(bar, "buy_volume", 0.0) or 0.0)
+    sell = float(getattr(bar, "sell_volume", 0.0) or 0.0)
+    vol = bar.volume or 0.0
+    if buy + sell <= 0 and vol > 0:
+        if bar.close >= bar.open:
+            buy = vol * 0.55
+            sell = vol * 0.45
+        else:
+            buy = vol * 0.45
+            sell = vol * 0.55
+    return buy, sell, buy - sell
+
+
+def cumulative_delta_from_bars(bars: list[Bar]) -> float:
+    return sum(bar_buy_sell_delta(b)[2] for b in bars)
+
+
+def metrics_for_timeframe(
+    ticks: list[Tick],
+    timeframe: str,
+    bars: list[Bar] | None = None,
+    *,
+    timezone_name: str | None = None,
+    recent_limit: int = 100,
+    min_ticks: int = 10,
+) -> OrderFlowMetrics:
+    """
+    Delta for the chart timeframe:
+    - ``delta``: current (forming) bar only
+    - ``cumulative_delta``: sum of bar deltas across loaded ``bars`` for that TF
+    """
+    tz = timezone_name or resolve_htf_timezone()
+    minutes = timeframe_minutes(timeframe)
+    chart_bars = list(bars or [])
+
+    if chart_bars:
+        bucket = bar_bucket_start(chart_bars[-1].timestamp, minutes, timezone_name=tz)
+    else:
+        bucket = bar_bucket_start(datetime.now(timezone.utc), minutes, timezone_name=tz)
+
+    classified = classify_ticks_tick_rule(ticks)
+    in_bar = [
+        t
+        for t in classified
+        if bar_bucket_start(t.timestamp, minutes, timezone_name=tz) == bucket
+    ]
+
+    if len(in_bar) >= min_ticks:
+        current = metrics_from_ticks(in_bar, recent_limit=recent_limit)
+    elif chart_bars:
+        buy, sell, delta = bar_buy_sell_delta(chart_bars[-1])
+        total = buy + sell
+        current = OrderFlowMetrics(
+            buy_volume=buy,
+            sell_volume=sell,
+            delta=delta,
+            cumulative_delta=delta,
+            trade_count=max(1, int(total)),
+            avg_trade_size=total / max(int(total), 1),
+            recent_ticks=in_bar[-recent_limit:] if in_bar else [],
+        )
+    else:
+        recent = [
+            t
+            for t in classified
+            if bar_bucket_start(t.timestamp, minutes, timezone_name=tz) == bucket
+        ]
+        if recent:
+            current = metrics_from_ticks(recent, recent_limit=recent_limit)
+        else:
+            current = OrderFlowMetrics(recent_ticks=[])
+
+    cum = cumulative_delta_from_bars(chart_bars) if chart_bars else current.delta
+    current.cumulative_delta = cum
+    return current
+
+
+def metrics_from_ticks(ticks: list[Tick], *, recent_limit: int = 100) -> OrderFlowMetrics:
+    """Aggregate buy/sell/delta from classified ticks (no duplicate inflation)."""
+    buy = 0.0
+    sell = 0.0
+    cum = 0.0
+    counted = 0
+    for tick in ticks:
+        if tick.side == "buy":
+            buy += tick.size
+            cum += tick.size
+            counted += 1
+        elif tick.side == "sell":
+            sell += tick.size
+            cum -= tick.size
+            counted += 1
+    total = buy + sell
+    return OrderFlowMetrics(
+        buy_volume=buy,
+        sell_volume=sell,
+        delta=buy - sell,
+        cumulative_delta=cum,
+        trade_count=counted,
+        avg_trade_size=total / max(counted, 1),
+        recent_ticks=ticks[-recent_limit:],
+    )
 
 
 class TickProcessor:

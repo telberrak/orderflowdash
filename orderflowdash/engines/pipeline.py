@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from orderflowdash.data.market_state import MarketSnapshot
 from orderflowdash.engines.absorption_exhaustion_engine import AbsorptionExhaustionEngine
 from orderflowdash.engines.auction_levels_engine import AuctionLevelsEngine
+from orderflowdash.engines.conflict_engine import ConflictResult
 from orderflowdash.engines.decision_engine import DecisionEngine
 from orderflowdash.engines.liquidity_engine import LiquidityEngine
 from orderflowdash.engines.market_structure_engine import MarketStructureEngine
@@ -26,6 +27,7 @@ class AnalysisBundle:
     rr_long: object
     rr_short: object
     decision: TradeDecision
+    conflict: ConflictResult | None = None
     volume_profile: VolumeProfileResult | None = None
     reversal: object | None = None
 
@@ -52,15 +54,12 @@ class AnalysisPipeline:
         auction = self.auction_engine.analyze(snapshot, meta)
         structure = self.structure_engine.analyze(snapshot)
         orderflow = self.orderflow_engine.analyze(snapshot)
-        behaviour = self.behaviour_engine.analyze(snapshot, meta)
+        behaviour = self.behaviour_engine.analyze(snapshot, meta, orderflow=orderflow)
         liquidity = self.liquidity_engine.analyze(snapshot, meta)
 
         rr_long = self.rr_engine.analyze(snapshot, meta, liquidity, "long", behaviour)
         rr_short = self.rr_engine.analyze(snapshot, meta, liquidity, "short", behaviour)
 
-        decision = self.decision_engine.analyze(
-            auction, structure, orderflow, behaviour, liquidity, rr_long, rr_short
-        )
         reversal = self.reversal_engine.analyze(
             snapshot,
             auction,
@@ -72,6 +71,19 @@ class AnalysisPipeline:
             rr_short,
             meta,
         )
+        conflict = self.decision_engine.conflict_engine.analyze(
+            auction, structure, orderflow, behaviour
+        )
+        decision = self.decision_engine.analyze(
+            auction,
+            structure,
+            orderflow,
+            behaviour,
+            liquidity,
+            rr_long,
+            rr_short,
+            reversal,
+        )
 
         return AnalysisBundle(
             auction=auction,
@@ -82,6 +94,7 @@ class AnalysisPipeline:
             rr_long=rr_long,
             rr_short=rr_short,
             decision=decision,
+            conflict=conflict,
             volume_profile=volume_profile,
             reversal=reversal,
         )

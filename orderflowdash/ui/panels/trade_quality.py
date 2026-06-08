@@ -8,7 +8,11 @@ from orderflowdash.data.market_state import (
     ValuePosition,
     VwapPosition,
 )
-from orderflowdash.engines.absorption_exhaustion_engine import BehaviourResult
+from orderflowdash.engines.absorption_exhaustion_engine import (
+    BUYER_ABSORPTION_STATES,
+    SELLER_ABSORPTION_STATES,
+    BehaviourResult,
+)
 from orderflowdash.engines.auction_levels_engine import AuctionMapResult
 from orderflowdash.engines.liquidity_engine import LiquidityResult
 from orderflowdash.engines.market_structure_engine import MarketStructureResult
@@ -37,10 +41,7 @@ def total_score_from_components(
 
 _INITIATIVE_LONG = {BehaviourState.INITIATIVE_BUYING, BehaviourState.RESPONSIVE_BUYING}
 _INITIATIVE_SHORT = {BehaviourState.INITIATIVE_SELLING, BehaviourState.RESPONSIVE_SELLING}
-_ABSORPTION = {
-    BehaviourState.BUYER_ABSORPTION,
-    BehaviourState.SELLER_ABSORPTION,
-}
+_ABSORPTION = BUYER_ABSORPTION_STATES | SELLER_ABSORPTION_STATES
 
 
 def _to_ten(raw: float, maximum: float) -> int:

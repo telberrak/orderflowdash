@@ -4,7 +4,11 @@ import math
 from dataclasses import dataclass
 
 from orderflowdash.data.market_state import BehaviourState, MarketSnapshot
-from orderflowdash.engines.absorption_exhaustion_engine import BehaviourResult
+from orderflowdash.engines.absorption_exhaustion_engine import (
+    BUYER_ABSORPTION_STATES,
+    SELLER_ABSORPTION_STATES,
+    BehaviourResult,
+)
 from orderflowdash.engines.liquidity_engine import LiquidityResult
 from orderflowdash.models.instrument_metadata import InstrumentMetadata
 from orderflowdash.models.trade_decision import TradePlan
@@ -92,9 +96,9 @@ class RiskRewardEngine:
         if behaviour is None or not snapshot.bars:
             return None
         window = snapshot.bars[-5:]
-        if long_side and behaviour.behaviour == BehaviourState.BUYER_ABSORPTION:
+        if long_side and behaviour.behaviour in BUYER_ABSORPTION_STATES:
             return min(b.low for b in window)
-        if not long_side and behaviour.behaviour == BehaviourState.SELLER_ABSORPTION:
+        if not long_side and behaviour.behaviour in SELLER_ABSORPTION_STATES:
             return max(b.high for b in window)
         return None
 

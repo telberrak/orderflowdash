@@ -37,8 +37,19 @@ def _row_html(label: str, status: str) -> str:
     )
 
 
+def _display_status(status: str) -> str:
+    key = status.upper()
+    if key == "REJECTED":
+        return "REJECTED · PRIOR TEST"
+    if key == "ACCEPTED":
+        return "ACCEPTED · HOLDING"
+    if key == "TESTING":
+        return "TESTING · AT LEVEL"
+    return key
+
+
 def render_acceptance_panel(result: AcceptanceResult) -> str:
-    top_html = "".join(_row_html(row.label, row.status) for row in result.levels)
+    top_html = "".join(_row_html(row.label, _display_status(row.status)) for row in result.levels)
     bottom_rows = (
         ("LATEST BREAK", result.latest_break),
         ("FAILED AUCTION", result.failed_auction),
@@ -48,6 +59,7 @@ def render_acceptance_panel(result: AcceptanceResult) -> str:
 
     return (
         '<div class="accept-panel">'
+        '<div class="accept-note">Each row = outcome of the last test at that level (not one global state).</div>'
         f'<div class="accept-section">{top_html}</div>'
         '<div class="accept-divider"></div>'
         f'<div class="accept-section">{bottom_html}</div>'

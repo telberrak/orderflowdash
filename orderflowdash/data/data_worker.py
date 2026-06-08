@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from orderflowdash.alerts.alert_service import AlertService
+from orderflowdash.data.market_state import MarketSnapshot
 from orderflowdash.data.market_state_store import MarketStateStore
 from orderflowdash.data.snapshot_fetcher import SnapshotFetcher
 from orderflowdash.engines.pipeline import AnalysisBundle, AnalysisPipeline
@@ -49,6 +51,8 @@ class DataWorker:
         self._alerts_enabled = True
         self._last_decisions: dict[str, str] = {}
         self._poll_count = 0
+        self._last_full_poll_at = 0.0
+        self._last_full_analysis_at = 0.0
         self._lock = threading.Lock()
 
     def set_subscriptions(self, subscriptions: list[WorkerSubscription]) -> None:
@@ -96,14 +100,25 @@ class DataWorker:
         return worker.mock_poll_interval_sec
 
     def _run_loop(self) -> None:
+        if self.fetcher.use_ibkr:
+            from orderflowdash.data.ibkr_client import _ensure_event_loop
+
+            _ensure_event_loop()
         logger.info("DataWorker started")
         try:
             while not self._stop.is_set():
+                started = time.perf_counter()
                 self._poll_once()
-                interval = self._poll_interval_sec()
+                elapsed = time.perf_counter() - started
+                interval = max(0.05, self._poll_interval_sec() - elapsed)
                 self._wake.wait(timeout=interval)
                 self._wake.clear()
         finally:
+            if self.fetcher.use_ibkr:
+                try:
+                    self.fetcher.disconnect()
+                except Exception:
+                    pass
             self.store.update_health(running=False)
             logger.info("DataWorker stopped")
 
@@ -122,6 +137,20 @@ class DataWorker:
 
         poll_at = datetime.now(timezone.utc)
         last_error: str | None = None
+        now = time.time()
+        full_interval = self.settings.ibkr.full_snapshot_interval_sec
+        analysis_interval = self.settings.worker.analysis_interval_sec
+        full_snapshot = (
+            not self.fetcher.use_ibkr
+            or self._last_full_poll_at <= 0.0
+            or (now - self._last_full_poll_at) >= full_interval
+        )
+        full_analysis = (
+            not self.fetcher.use_ibkr
+            or full_snapshot
+            or self._last_full_analysis_at <= 0.0
+            or (now - self._last_full_analysis_at) >= analysis_interval
+        )
 
         for i, sub in enumerate(subs):
             if self.fetcher.use_ibkr and i > 0:
@@ -129,18 +158,55 @@ class DataWorker:
             key = f"{sub.symbol}:{sub.timeframe}"
             try:
                 meta = self.registry.get(sub.symbol)
-                snapshot = self.fetcher.fetch(sub.symbol, sub.timeframe)
-                bundle = self.pipeline.run(snapshot, meta)
-                self.store.put(sub.symbol, sub.timeframe, snapshot, bundle)
+                snapshot = self.fetcher.fetch(sub.symbol, sub.timeframe, full=full_snapshot)
+                if full_analysis:
+                    bundle = self.pipeline.run(snapshot, meta)
+                    self._last_full_analysis_at = now
+                else:
+                    entry = self.store.get(sub.symbol, sub.timeframe)
+                    if entry and entry.bundle:
+                        orderflow = self.pipeline.orderflow_engine.analyze(snapshot)
+                        auction = self.pipeline.auction_engine.analyze(snapshot, meta)
+                        structure = self.pipeline.structure_engine.analyze(snapshot)
+                        bundle = dataclasses.replace(
+                            entry.bundle,
+                            orderflow=orderflow,
+                            auction=auction,
+                            structure=structure,
+                        )
+                    else:
+                        bundle = self.pipeline.run(snapshot, meta)
+                        self._last_full_analysis_at = now
+                kind = "analysis" if full_analysis else "tick"
+                self.store.put(
+                    sub.symbol,
+                    sub.timeframe,
+                    snapshot,
+                    bundle,
+                    update_kind=kind,
+                )
                 self._maybe_alert(sub.symbol, bundle)
             except Exception as exc:
                 last_error = str(exc)
                 logger.exception("Worker poll failed for %s", key)
-                try:
-                    snapshot = self.fetcher.fetch(sub.symbol, sub.timeframe)
-                    self.store.put(sub.symbol, sub.timeframe, snapshot, None, error=last_error)
-                except Exception:
-                    pass
+                if self.fetcher.use_ibkr:
+                    disconnected = MarketSnapshot(
+                        symbol=sub.symbol,
+                        timeframe=sub.timeframe,
+                        current_price=0.0,
+                        connected=False,
+                        data_source="ibkr",
+                    )
+                    self.store.put(sub.symbol, sub.timeframe, disconnected, None, error=last_error)
+                elif not self.fetcher.use_ibkr:
+                    try:
+                        snapshot = self.fetcher.fetch(sub.symbol, sub.timeframe)
+                        self.store.put(sub.symbol, sub.timeframe, snapshot, None, error=last_error)
+                    except Exception:
+                        pass
+
+        if full_snapshot and self.fetcher.use_ibkr:
+            self._last_full_poll_at = now
 
         self._poll_count += 1
         self.store.update_health(

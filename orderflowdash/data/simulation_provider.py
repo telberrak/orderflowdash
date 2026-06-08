@@ -70,6 +70,7 @@ class SimulationProvider:
         )
         self._replays: dict[str, _SymbolReplay] = {}
         self._playing = False
+        self._speed_multiplier = 1
 
     @property
     def connected(self) -> bool:
@@ -83,6 +84,16 @@ class SimulationProvider:
 
     def set_playing(self, playing: bool) -> None:
         self._playing = playing
+
+    def set_speed_multiplier(self, multiplier: int) -> None:
+        self._speed_multiplier = max(1, int(multiplier))
+
+    def fast_forward(self, symbol: str, batches: int = 5) -> None:
+        replay = self._replays.get(symbol.upper())
+        if not replay or not replay.ticks:
+            return
+        step = (self.sim.ticks_per_step or 50) * self._speed_multiplier * batches
+        replay.cursor = min(replay.cursor + step, len(replay.ticks))
 
     def reset(
         self,
@@ -153,6 +164,7 @@ class SimulationProvider:
             return
 
         step = ticks_per_step or self.sim.ticks_per_step
+        step = step * self._speed_multiplier
         replay.cursor = min(replay.cursor + step, len(replay.ticks))
 
     def get_status(self, symbol: str) -> SimulationStatus:
@@ -224,13 +236,15 @@ class SimulationProvider:
         for tick in window[max(0, cursor - 50) : cursor]:
             replay.processor.add_trade(tick.timestamp, tick.price, tick.size, bid, ask)
 
-        of = replay.processor.metrics()
+        from orderflowdash.data.tick_processor import metrics_for_timeframe
+
         session_ticks = window
+        bars = build_bars_from_ticks(window, timeframe, meta)
+        of = metrics_for_timeframe(session_ticks, timeframe, bars)
         vwap = compute_vwap_from_ticks(session_ticks)
         vp = self.volume_engine.from_ticks(session_ticks, meta.tick_size)
         vp_source = "ticks" if vp else "bars"
 
-        bars = build_bars_from_ticks(window, timeframe, meta)
         intraday_bars = build_bars_from_ticks(window, "1m", meta)
         htf_bars = build_htf_bars_from_ticks(window, meta, HTF_TIMEFRAMES)
 

@@ -48,7 +48,9 @@ class ControlState(str, Enum):
 
 class BehaviourState(str, Enum):
     BUYER_ABSORPTION = "Buyer Absorption"
+    STRONG_BUYER_ABSORPTION = "Strong Buyer Absorption"
     SELLER_ABSORPTION = "Seller Absorption"
+    STRONG_SELLER_ABSORPTION = "Strong Seller Absorption"
     BUYER_EXHAUSTION = "Buyer Exhaustion"
     SELLER_EXHAUSTION = "Seller Exhaustion"
     INITIATIVE_BUYING = "Initiative Buying"

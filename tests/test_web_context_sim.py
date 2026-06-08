@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from orderflowdash.data.market_state import Bar, MarketSnapshot
+from orderflowdash.models.data_mode import DataMode
+from orderflowdash.settings import AppSettings, IBKRSettings
 from orderflowdash.web.context import DashboardContext
 
 
@@ -33,7 +35,10 @@ def _snap(price: float = 5900.0) -> MarketSnapshot:
 
 @pytest.fixture
 def ctx() -> DashboardContext:
-    return DashboardContext()
+    return DashboardContext(
+        settings=AppSettings(ibkr=IBKRSettings(enabled=False)),
+        data_mode=DataMode.SIMULATION,
+    )
 
 
 def test_chart_poll_advances_simulation_when_playing(ctx: DashboardContext) -> None:

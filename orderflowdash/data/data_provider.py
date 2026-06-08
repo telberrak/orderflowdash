@@ -56,6 +56,11 @@ class MockDataProvider:
         self._processors: dict[str, TickProcessor] = {}
         self._aggregators: dict[str, SessionTickAggregator] = {}
 
+    def reset_symbol(self, symbol: str) -> None:
+        sym = symbol.upper()
+        self._processors.pop(sym, None)
+        self._aggregators.pop(sym, None)
+
     def _base_price(self, symbol: str) -> float:
         meta = self.registry.get(symbol)
         return self.BASE_PRICES.get(symbol, 100.0) * (meta.tick_size / 0.25)
@@ -89,7 +94,9 @@ class MockDataProvider:
         for tick in ticks:
             classified = processor.add_tick(tick, bid, ask)
             aggregator.add(classified)
-        of = processor.metrics()
+        from orderflowdash.data.tick_processor import metrics_for_timeframe
+
+        of = metrics_for_timeframe(aggregator.ticks(), timeframe, bars)
 
         overnight_session = build_overnight_session(
             bars=intraday,
@@ -278,6 +285,10 @@ class DataService:
             )
 
     def initialize(self) -> bool:
+        # IBKR + worker: connect on the worker thread (ib_insync is not thread-safe).
+        if self.use_ibkr and self._worker:
+            self._worker.start()
+            return True
         connected = self._fetcher.connect()
         if self._worker:
             self._worker.start()
@@ -319,6 +330,15 @@ class DataService:
         entry = self.store.get(symbol, timeframe)
         if entry and entry.snapshot:
             return normalize_snapshot(entry.snapshot)
+        if self._worker and self.mode == DataMode.LIVE and self.use_ibkr:
+            return normalize_snapshot(
+                MarketSnapshot(
+                    symbol=symbol,
+                    timeframe=timeframe,
+                    connected=self._fetcher.connected,
+                    data_source="pending",
+                )
+            )
         snap = self._fetcher.fetch(symbol, timeframe)
         return normalize_snapshot(snap)
 
@@ -352,7 +372,7 @@ class DataService:
         meta = self.registry.get(symbol)
         pipeline = self._worker.pipeline if self._worker else AnalysisPipeline()
         bundle = pipeline.run(snap, meta)
-        return self.store.put(symbol, timeframe, snap, bundle)
+        return self.store.put(symbol, timeframe, snap, bundle, update_kind="analysis")
 
     def refresh_simulation(self, symbol: str, timeframe: str) -> MarketStateEntry | None:
         """Refresh snapshot without advancing cursor (paused / watchlist)."""
@@ -363,7 +383,7 @@ class DataService:
         meta = self.registry.get(symbol)
         pipeline = self._worker.pipeline if self._worker else AnalysisPipeline()
         bundle = pipeline.run(snap, meta)
-        return self.store.put(symbol, timeframe, snap, bundle)
+        return self.store.put(symbol, timeframe, snap, bundle, update_kind="analysis")
 
     def get_watchlist_entries(self, timeframe: str, focus_symbol: str) -> list[WatchlistEntry]:
         now = datetime.now(timezone.utc)
@@ -417,6 +437,58 @@ class DataService:
         else:
             self._fetcher.set_simulation_playing(playing)
 
+    def set_simulation_speed(self, multiplier: int) -> None:
+        self._fetcher.set_simulation_speed(multiplier)
+
+    def fast_forward_simulation(self, symbol: str) -> None:
+        self._fetcher.fast_forward_simulation(symbol)
+        if self._worker:
+            self._worker.refresh_now()
+        else:
+            self.refresh_simulation(symbol, "5m")
+
+    def reset_instrument_state(self, symbol: str) -> None:
+        sym = symbol.upper()
+        self.store.clear_symbol(sym)
+        self._fetcher._mock.reset_symbol(sym)
+        if self.mode == DataMode.SIMULATION:
+            self.reset_simulation(sym)
+
+    def clear_timeframe_cache(self, symbol: str, timeframe: str) -> None:
+        self.store.clear_entry(symbol, timeframe)
+
+    def clear_session_cache(self, symbol: str) -> None:
+        self.store.clear_symbol(symbol)
+
+    def connection_status(self, symbol: str, snapshot=None) -> tuple[bool, bool]:
+        from orderflowdash.models.data_mode import DataMode
+        from orderflowdash.web.live_status import live_connection_status
+
+        if self._worker and self.mode == DataMode.LIVE:
+            health = self.store.health()
+            snap = snapshot or MarketSnapshot(symbol=symbol, timeframe="5m", current_price=0.0)
+            return live_connection_status(
+                data_mode=self.mode,
+                snapshot=snap,
+                health=health,
+                worker_enabled=True,
+            )
+        if snapshot is not None and (snapshot.data_source or "").lower() == "ibkr":
+            if snapshot.bars or snapshot.current_price > 0:
+                return True, True
+        if self.mode == DataMode.SIMULATION:
+            active = False
+            if snapshot is not None:
+                active = bool(snapshot.bars or snapshot.recent_ticks or snapshot.current_price > 0)
+            elif self._fetcher.get_simulation_status(symbol):
+                st = self._fetcher.get_simulation_status(symbol)
+                active = st.total_ticks > 0 and st.connected if st else False
+            return self._fetcher.connected, active
+        if snapshot is not None:
+            active = bool(snapshot.bars or snapshot.recent_ticks or snapshot.current_price > 0)
+            return snapshot.connected, active
+        return self._fetcher.connected, False
+
     def step_simulation(self, symbol: str, ticks: int | None = None) -> None:
         self._fetcher.step_simulation(symbol, ticks)
         if self._worker:
@@ -443,7 +515,8 @@ class DataService:
     def disconnect(self) -> None:
         if self._worker:
             self._worker.stop()
-        self._fetcher.disconnect()
+        elif self.use_ibkr or self.mode == DataMode.SIMULATION:
+            self._fetcher.disconnect()
 
     def start_polling(
         self,
